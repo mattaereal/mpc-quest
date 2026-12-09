@@ -142,6 +142,8 @@ def build_mpc() -> None:
         zf.write(ROOT / "packaging/autorun.sh", "autorun.sh")
         zf.write(ROOT / "packaging/autorun/mpselector.txt", "autorun/mpselector.txt")
         zf.write(ROOT / "packaging/autorun/start.sh", "autorun/start.sh")
+        if (ROOT / "packaging/autorun/cover.rgb565").is_file():
+            zf.write(ROOT / "packaging/autorun/cover.rgb565", "autorun/cover.rgb565")
         zf.write(bin_out, "autorun/mpc-quest")
 
         # Bundle starter cartridge under MPC-Quest/cartridges/

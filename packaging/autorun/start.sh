@@ -7,9 +7,11 @@ PARENT_DIR="$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)"
 BIN_SRC="$SCRIPT_DIR/mpc-quest"
 BIN_RUN="/run/mpc-quest"
 
-# Locate cartridge & save directory across standalone or MP Selector folder layouts
+# Locate cartridge & save directory across MP Selector or standalone SD layouts
 QUEST_DIR=""
-if [ -d "$SCRIPT_DIR/cartridges/01-day-one-beats" ]; then
+if [ -n "${MPSELECTOR_CARD:-}" ] && [ -d "$MPSELECTOR_CARD/MPC-Quest/cartridges/01-day-one-beats" ]; then
+    QUEST_DIR="$MPSELECTOR_CARD/MPC-Quest"
+elif [ -d "$SCRIPT_DIR/cartridges/01-day-one-beats" ]; then
     QUEST_DIR="$SCRIPT_DIR"
 elif [ -d "$PARENT_DIR/MPC-Quest/cartridges/01-day-one-beats" ]; then
     QUEST_DIR="$PARENT_DIR/MPC-Quest"
@@ -22,7 +24,11 @@ else
     done
 fi
 if [ -z "$QUEST_DIR" ]; then
-    QUEST_DIR="$PARENT_DIR/MPC-Quest"
+    if [ -n "${MPSELECTOR_CARD:-}" ]; then
+        QUEST_DIR="$MPSELECTOR_CARD/MPC-Quest"
+    else
+        QUEST_DIR="$PARENT_DIR/MPC-Quest"
+    fi
 fi
 
 CART_DIR="$QUEST_DIR/cartridges/01-day-one-beats"
@@ -41,7 +47,9 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-# Stop stock MPC app before taking exclusive DRM display & RawMIDI ownership
-systemctl stop ac50.service 2>/dev/null || true
+# Standalone boot must stop stock ac50.service; MP Selector already stopped it
+if [ "${MPSELECTOR:-0}" != "1" ]; then
+    systemctl stop ac50.service 2>/dev/null || true
+fi
 
 "$BIN_RUN" --cartridge "$CART_DIR" --save "$SAVE_FILE"
