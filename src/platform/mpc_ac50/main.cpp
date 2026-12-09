@@ -151,18 +151,6 @@ int main(int argc, char** argv) {
     static uint32_t fb[mq::kScreenW * mq::kScreenH];
     engine.init();
 
-    if (cart_dir) {
-        load_cartridge_dir(engine, cart_dir);
-    }
-    if (save_path) {
-        uint8_t* sbuf = nullptr;
-        size_t slen = 0;
-        if (read_file_bytes(save_path, &sbuf, &slen)) {
-            engine.load_save_json(reinterpret_cast<const char*>(sbuf), slen);
-            free(sbuf);
-        }
-    }
-
     mq::DrmDisplay display;
     mq::MidiSurface surface;
     mq::AlsaAudio audio;
@@ -175,6 +163,23 @@ int main(int argc, char** argv) {
         return 1;
     }
     surface.open();
+
+    // Draw initial lotus boot frame immediately so SD card WAV loading feels instant!
+    engine.render_frame(fb);
+    display.present_xrgb8888(fb);
+
+    if (cart_dir) {
+        load_cartridge_dir(engine, cart_dir);
+    }
+    if (save_path) {
+        uint8_t* sbuf = nullptr;
+        size_t slen = 0;
+        if (read_file_bytes(save_path, &sbuf, &slen)) {
+            engine.load_save_json(reinterpret_cast<const char*>(sbuf), slen);
+            free(sbuf);
+        }
+    }
+
     audio.start(&engine.audio());
 
     double last_tick = now_sec();

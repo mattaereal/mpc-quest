@@ -21,14 +21,15 @@ Squeezing 16 lanes onto a 320x240 display is unreadable. MPC Quest maps the phys
 
 Duplicates Kick, Snare, and Hi-Hat across both hands (`P1/P4` Kick, `P2/P3` Snare, `P5/P7` Closed Hat) so fast 16th-note breaks and Drum & Bass rolls alternate naturally left-right. Either hand scores cleanly.
 
-## Current features (v0.2.0)
+## Current features (v0.3.0)
 
-- **9-Lesson Day-1 to Pro campaign (`01-day-one-beats`):** smooth step-by-step progression from a 2-pad 80 BPM pulse -> Double Kick Bounce -> Meet the Hi-Hat -> Essential 8th Groove -> House Four-on-the-Floor -> 90s Boom Bap -> Liquid Drum & Bass -> **Ear Echo** -> **Final Project: Build a Beat**.
-- **Musical backing tracks (`backing`):** synced Fender Rhodes chords (`jRhodes3d`) and deep analog/Reese basslines play behind every lesson at `60%`, `80%`, or `100%` practice speed with zero pitch artifacts (`K2` Backing Volume).
-- **Three playable modes:**
-  - `beat_highway`: 4-lane color-coded rhythm highway with Watch Demo (`B2`), true row-color pad LED cues, `K1` Ghost Guide (off by default in Play mode), and `K3` Live Master Filter.
-  - `ear_echo`: 2-bar call-and-response memory trainer where you listen to a beat and reproduce it by ear without scrolling lanes.
-  - `layer_builder`: live 2-bar looping 4-layer MPC step sequencer where you record Kicks -> Snares/Claps -> Hi-Hats -> Rhodes Chords sound by sound.
+- **Crimson Lotus hacker boot & glitch transitions:** 1.25 s skippable Bayer-dithered pixel-art lotus boot loader with hex rain and scanline sweep, plus stateless 4-band slice-tear screen transitions (zero input lockout).
+- **4-Mode Challenge Hub (all unlocked Day 1):**
+  - **1. Beat Highway:** 7 progressive 4-lane color-coded tracks from a 2-pad 80 BPM pulse -> Double Kick Bounce -> Meet the Hi-Hat -> Essential 8th Groove -> House -> 90s Boom Bap -> Liquid Drum & Bass, with subtle `L`/`R` hand pips, `K1` Ghost Guide (0% default), `K2` Backing Volume, and `K3` Master Filter.
+  - **2. Ear Detective:** 4 gentle graduated listen-and-mimic puzzles starting at 78 BPM with 2 pads. Tap freely over the looping mystery beat, use `B2` for the non-destructive 4-step Hint Ladder (`Blind -> Active Pads -> LED Rhythm -> Answer Grid`), and press `B3` for a 4-beat count-in + solo grading (`B2` re-listens anytime).
+  - **3. Beat Builder (Strict / Free + Live Mute Jam):** 2 guided projects (Drum-First Boom Bap and Sample-First MPC Chord Flip). Pick **Strict (Recipe)** with 1-step magnetic snap and dotted targets or **Free (Open)** on the intro screen, use `B2` tap to Undo Last (hold to Clear Layer), and finish in a **Live Track Mute Jam** (`P9-P12` toggle layers while all other pads stay live).
+  - **4. Posture & Layout Lab:** Split-view interactive 4x4 pad map + top-down 2-hand POV finger capsule diagram using piano finger numbers (`1=Thumb` to `5=Pinky`), live tap dip animation, Standard/Mirrored layout toggle (`B2` / `PAD BANK`), and a 74 BPM Warmup Drill (`B3`).
+- **Studio Kit + Synced Musical Backing Tracks:** punchy layered drums, 4 real Fender Rhodes chords (`jRhodes3d`), and 4 warm analog/Reese basslines synced cleanly at `60%`, `80%`, and `100%` speed.
 - **System & Power menu:** press the physical **Power button**, **`SHIFT + Pad 1`**, or **`SHIFT + STOP`** at any time to choose **Exit to MP Selector**, **Reboot MPC**, or **Power Off**.
 - **Zero-overhead Browser Simulator (`web/`):** compiles the exact same C++17 core engine to `web/mpc_quest.wasm`. None of the browser code is compiled into the ARM64 MPC binary.
 

@@ -416,6 +416,10 @@ bool parse_lesson_entry(JsonReader& r, Cartridge& out) {
                 double n = 4;
                 if (!r.parse_number(n)) return false;
                 lesson.count_in_beats = static_cast<uint8_t>(clampi(static_cast<int>(n), 0, 8));
+            } else if (str_eq(key, "sample_first")) {
+                bool b = false;
+                if (!r.parse_bool(b)) return false;
+                lesson.sample_first = b;
             } else if (str_eq(key, "notes")) {
                 if (!r.consume('[')) return false;
                 if (!r.consume(']')) {
@@ -645,6 +649,10 @@ bool parse_save_json(const char* json, size_t len, SaveData& out) {
                 double n = 0;
                 if (!r.parse_number(n)) return false;
                 out.layout = (static_cast<int>(n) == 1) ? 1 : 0;
+            } else if (str_eq(key, "builder_strict")) {
+                double n = 1;
+                if (!r.parse_number(n)) return false;
+                out.builder_strict = (static_cast<int>(n) != 0) ? 1 : 0;
             } else if (str_eq(key, "lessons")) {
                 if (!r.consume('[')) return false;
                 int idx = 0;
@@ -703,6 +711,8 @@ size_t serialize_save_json(const SaveData& save, char* out, size_t cap) {
     str_append_uint(out, cap, save.best_combo);
     str_append(out, cap, ",\"layout\":");
     str_append_uint(out, cap, save.layout);
+    str_append(out, cap, ",\"builder_strict\":");
+    str_append_uint(out, cap, save.builder_strict);
     str_append(out, cap, ",\"lessons\":[");
     for (int i = 0; i < kMaxLessons; ++i) {
         if (i > 0) str_append(out, cap, ",");
