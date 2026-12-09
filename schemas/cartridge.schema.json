@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MPC Quest OS Cartridge",
+  "type": "object",
+  "required": ["id", "title", "author", "license", "version", "lessons"],
+  "properties": {
+    "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,46}$" },
+    "title": { "type": "string", "minLength": 1, "maxLength": 44 },
+    "author": { "type": "string", "minLength": 1, "maxLength": 34 },
+    "license": { "type": "string", "enum": ["CC0-1.0", "MIT", "CC-BY-4.0", "CC-BY-SA-4.0"] },
+    "version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" },
+    "kit": {
+      "type": "array",
+      "maxItems": 16,
+      "items": {
+        "type": "object",
+        "required": ["pad", "name"],
+        "properties": {
+          "pad": { "type": "integer", "minimum": 0, "maximum": 15 },
+          "name": { "type": "string", "minLength": 1, "maxLength": 22 },
+          "sample": { "type": "string", "maxLength": 94 },
+          "gain": { "type": "number", "minimum": 0.05, "maximum": 2.0 },
+          "pan": { "type": "number", "minimum": -1.0, "maximum": 1.0 },
+          "choke_group": { "type": "integer", "minimum": -1, "maximum": 7 },
+          "synth_fallback": {
+            "type": "string",
+            "enum": ["kick", "snare", "closed_hat", "open_hat", "clap", "rim", "tom_low", "tom_high", "chord1", "chord2", "bass", "perc"]
+          }
+        }
+      }
+    },
+    "lessons": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 16,
+      "items": {
+        "type": "object",
+        "required": ["id", "title", "tier", "bpm", "bars", "notes"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,30}$" },
+          "title": { "type": "string", "minLength": 1, "maxLength": 32 },
+          "subtitle": { "type": "string", "maxLength": 46 },
+          "tip": { "type": "string", "maxLength": 92 },
+          "tier": { "type": "integer", "minimum": 1, "maximum": 4 },
+          "mode": { "type": "string", "enum": ["beat_highway", "shortcut_dojo", "knob_lab", "chop_lab", "ear_echo"] },
+          "bpm": { "type": "number", "minimum": 40, "maximum": 220 },
+          "bars": { "type": "integer", "minimum": 1, "maximum": 32 },
+          "count_in_beats": { "type": "integer", "minimum": 0, "maximum": 8 },
+          "notes": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 512,
+            "items": {
+              "type": "object",
+              "required": ["beat", "pad"],
+              "properties": {
+                "beat": { "type": "number", "minimum": 0 },
+                "pad": { "type": "integer", "minimum": 0, "maximum": 15 },
+                "vel": { "type": "integer", "minimum": 1, "maximum": 127 },
+                "accent": { "type": "boolean" }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

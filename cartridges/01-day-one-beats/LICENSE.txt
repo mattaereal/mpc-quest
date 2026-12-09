@@ -1,0 +1,3 @@
+Samples in kits/ are sourced from Dirt-Samples (https://github.com/tidalcycles/Dirt-Samples),
+which distributes public domain / CC0 / permissive open drum hits for creative reuse.
+Cartridge definitions and charts in cartridge.json are released under CC0-1.0.

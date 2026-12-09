@@ -1,0 +1,175 @@
+// SPDX-License-Identifier: MIT
+// Akai MPC Sample 1.4.0.8 standalone entrypoint for MPC Quest OS.
+
+#include "../../core/engine.h"
+#include "alsa_audio.h"
+#include "drm_display.h"
+#include "midi_surface.h"
+
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+
+namespace {
+
+volatile sig_atomic_t g_stop = 0;
+
+void on_signal(int) {
+    g_stop = 1;
+}
+
+double now_sec() {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return static_cast<double>(ts.tv_sec) + static_cast<double>(ts.tv_nsec) * 1e-9;
+}
+
+bool read_file_bytes(const char* path, uint8_t** out_buf, size_t* out_len) {
+    FILE* f = fopen(path, "rb");
+    if (!f) return false;
+    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return false; }
+    long sz = ftell(f);
+    if (sz <= 0 || sz > 8 * 1024 * 1024) { fclose(f); return false; }
+    rewind(f);
+    uint8_t* buf = static_cast<uint8_t*>(malloc(static_cast<size_t>(sz) + 1));
+    if (!buf) { fclose(f); return false; }
+    size_t got = fread(buf, 1, static_cast<size_t>(sz), f);
+    fclose(f);
+    buf[got] = 0;
+    *out_buf = buf;
+    *out_len = got;
+    return true;
+}
+
+bool write_file_bytes(const char* path, const char* data, size_t len) {
+    char tmp[512];
+    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+    FILE* f = fopen(tmp, "wb");
+    if (!f) return false;
+    size_t wrote = fwrite(data, 1, len, f);
+    fflush(f);
+    fclose(f);
+    if (wrote != len) {
+        unlink(tmp);
+        return false;
+    }
+    return rename(tmp, path) == 0;
+}
+
+void load_cartridge_dir(mq::Engine& engine, const char* dir) {
+    char path[512];
+    snprintf(path, sizeof(path), "%s/cartridge.json", dir);
+    uint8_t* buf = nullptr;
+    size_t len = 0;
+    if (!read_file_bytes(path, &buf, &len)) {
+        fprintf(stderr, "mpc-quest: using built-in cartridge (could not open %s)\n", path);
+        return;
+    }
+    if (!engine.load_cartridge_json(reinterpret_cast<const char*>(buf), len)) {
+        fprintf(stderr, "mpc-quest: invalid cartridge JSON at %s, using built-in\n", path);
+        free(buf);
+        return;
+    }
+    free(buf);
+
+    int loaded = 0;
+    for (int p = 0; p < mq::kNumPads; ++p) {
+        const char* rel = engine.cartridge().pads[p].sample_path;
+        if (!rel || !rel[0]) continue;
+        snprintf(path, sizeof(path), "%s/%s", dir, rel);
+        uint8_t* wbuf = nullptr;
+        size_t wlen = 0;
+        if (read_file_bytes(path, &wbuf, &wlen)) {
+            if (engine.load_pad_wav(p, wbuf, wlen)) {
+                ++loaded;
+            }
+            free(wbuf);
+        }
+    }
+    engine.finalize_kit_audio();
+    fprintf(stderr, "mpc-quest: loaded cartridge from %s (%d WAVs)\n", dir, loaded);
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    const char* cart_dir = nullptr;
+    const char* save_path = nullptr;
+
+    for (int i = 1; i < argc; ++i) {
+        if (strcmp(argv[i], "--cartridge") == 0 && i + 1 < argc) {
+            cart_dir = argv[++i];
+        } else if (strcmp(argv[i], "--save") == 0 && i + 1 < argc) {
+            save_path = argv[++i];
+        }
+    }
+
+    signal(SIGINT, on_signal);
+    signal(SIGTERM, on_signal);
+
+    static mq::Engine engine;
+    static uint32_t fb[mq::kScreenW * mq::kScreenH];
+    engine.init();
+
+    if (cart_dir) {
+        load_cartridge_dir(engine, cart_dir);
+    }
+    if (save_path) {
+        uint8_t* sbuf = nullptr;
+        size_t slen = 0;
+        if (read_file_bytes(save_path, &sbuf, &slen)) {
+            engine.load_save_json(reinterpret_cast<const char*>(sbuf), slen);
+            free(sbuf);
+        }
+    }
+
+    mq::DrmDisplay display;
+    mq::MidiSurface surface;
+    mq::AlsaAudio audio;
+
+    if (!display.open()) {
+        fprintf(stderr, "mpc-quest: DRM display failed to open\n");
+        return 1;
+    }
+    surface.open();
+    audio.start(&engine.audio());
+
+    double last_tick = now_sec();
+    double last_frame = 0.0;
+    constexpr double kFrameInterval = 1.0 / 30.0; // Smooth ~30 FPS on 25 MHz SPI LCD
+
+    while (!g_stop && !engine.quit_requested()) {
+        surface.poll(engine);
+
+        double now = now_sec();
+        float dt = static_cast<float>(now - last_tick);
+        last_tick = now;
+        engine.tick(dt);
+
+        uint8_t leds[mq::kNumPads][3];
+        engine.get_pad_leds_127(leds);
+        surface.sync_pad_leds(leds);
+
+        if (now - last_frame >= kFrameInterval) {
+            last_frame = now;
+            engine.render_frame(fb);
+            display.present_xrgb8888(fb);
+        }
+
+        if (save_path && engine.consume_save_dirty()) {
+            char sjson[4096];
+            size_t n = engine.export_save_json(sjson, sizeof(sjson));
+            if (n > 0) write_file_bytes(save_path, sjson, n);
+        }
+
+        usleep(4000); // ~250 Hz MIDI & timing tick (< 4 ms latency)
+    }
+
+    audio.stop();
+    surface.close();
+    display.close();
+    return 0;
+}
