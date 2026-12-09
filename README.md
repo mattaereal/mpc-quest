@@ -6,24 +6,31 @@ MPC Quest teaches beatmaking, finger drumming, and hardware layout through hands
 
 ## Why 4 lanes x 4 colors works on a 2.4" screen
 
-Squeezing 16 lanes onto a 320x240 display is unreadable. MPC Quest maps the physical 4x4 RGB pad grid to **4 wide vertical lanes (columns 1 to 4)** and **4 distinct row colors**:
+Squeezing 16 lanes onto a 320x240 display is unreadable. MPC Quest maps the physical 4x4 RGB pad grid to **4 wide vertical lanes (columns 1 to 4)** and **4 distinct row colors**, and lets you toggle between two proven ergonomic pad layouts (`B2` / `PAD BANK`):
 
-| Physical row | Pads | Color | Default musical role |
-| --- | --- | --- | --- |
-| Row 1 (bottom) | Pads 1 to 4 | Cyan (`#00E5FF`) | Kick, Sub, Bass |
-| Row 2 | Pads 5 to 8 | Amber (`#FFAA00`) | Snare, Clap, Rimshot |
-| Row 3 | Pads 9 to 12 | Magenta (`#FF33CC`) | Hi-Hats, Percussion, Chops |
-| Row 4 (top) | Pads 13 to 16 | Lime (`#55FF44`) | Chords, Accents, FX |
+### Standard layout (Akai MPC / Melodics)
 
-Target pads pre-glow dimly on the physical hardware 1 beat early, ramp to full brightness on the hit, and flash Green (Perfect), Amber (Good), or Red (Miss) on impact.
+| Physical row | Lane 1 | Lane 2 | Lane 3 | Lane 4 |
+| --- | --- | --- | --- | --- |
+| Row 1 (Cyan, Core Kit) | P1: Kick | P2: Snare | P3: Closed Hat | P4: Open Hat |
+| Row 2 (Amber, Variations) | P5: 808 Kick | P6: Clap | P7: Alt Hat | P8: Ride |
+| Row 3 (Magenta, Toms/Perc) | P9: Lo Tom | P10: Rimshot | P11: Hi Tom | P12: Perc |
+| Row 4 (Lime, Chops/Chords) | P13: Dm9 | P14: G13 | P15: Cmaj9 | P16: A7 |
 
-## Current features (Phase 1)
+### Mirrored layout (Quest for Groove two-hand symmetric)
 
-- **4x4 Pad Campaign Map:** physical RGB pads act as your level grid with `S / A / B / C` ranks and unlock progression saved to `MPC-Quest/save.json`.
-- **4-Lane Color-Coded Beat Highway:** immediate < 5 ms audio playback on every pad hit, timing offset meter (`EARLY | LATE`), combo multipliers (`x2 / x3 / x4`), Watch Demo vs. Play toggle (`B2`), Practice Speed (`60% / 80% / 100%` on the Data Wheel), Ghost Beat guide mix (`K1`), and live master low-pass filter (`K2` cutoff, `K3` resonance).
-- **Starter cartridge (`01-day-one-beats`):** 5 tiered finger-drumming lessons from a 2-pad 85 BPM beat up to a 4-row Boss Jam, bundled with CC0/open drum WAVs.
+Duplicates Kick, Snare, and Hi-Hat across both hands (`P1/P4` Kick, `P2/P3` Snare, `P5/P7` Closed Hat) so fast 16th-note breaks and Drum & Bass rolls alternate naturally left-right. Either hand scores cleanly.
+
+## Current features (v0.2.0)
+
+- **9-Lesson Day-1 to Pro campaign (`01-day-one-beats`):** smooth step-by-step progression from a 2-pad 80 BPM pulse -> Double Kick Bounce -> Meet the Hi-Hat -> Essential 8th Groove -> House Four-on-the-Floor -> 90s Boom Bap -> Liquid Drum & Bass -> **Ear Echo** -> **Final Project: Build a Beat**.
+- **Musical backing tracks (`backing`):** synced Fender Rhodes chords (`jRhodes3d`) and deep analog/Reese basslines play behind every lesson at `60%`, `80%`, or `100%` practice speed with zero pitch artifacts (`K2` Backing Volume).
+- **Three playable modes:**
+  - `beat_highway`: 4-lane color-coded rhythm highway with Watch Demo (`B2`), true row-color pad LED cues, `K1` Ghost Guide (off by default in Play mode), and `K3` Live Master Filter.
+  - `ear_echo`: 2-bar call-and-response memory trainer where you listen to a beat and reproduce it by ear without scrolling lanes.
+  - `layer_builder`: live 2-bar looping 4-layer MPC step sequencer where you record Kicks -> Snares/Claps -> Hi-Hats -> Rhodes Chords sound by sound.
+- **System & Power menu:** press the physical **Power button**, **`SHIFT + Pad 1`**, or **`SHIFT + STOP`** at any time to choose **Exit to MP Selector**, **Reboot MPC**, or **Power Off**.
 - **Zero-overhead Browser Simulator (`web/`):** compiles the exact same C++17 core engine to `web/mpc_quest.wasm`. None of the browser code is compiled into the ARM64 MPC binary.
-- **Native 1.4.0.8 hardware support:** Linux DRM/KMS (`/dev/dri/card0`), ALSA 44.1 kHz stereo audio, RawMIDI pad/button/knob I/O + Akai RGB pad SysEx, and **MP Selector Standard v1 (`mpselector.txt`)**.
 
 ## Try it in your browser (no MPC required)
 
@@ -47,16 +54,15 @@ Requires Developer Mode enabled on Firmware `1.4.0.8` (`SHIFT + Pad 8 -> MIDI Co
 
 ### Option A: With MP Selector 1.3.1+ (recommended)
 
-1. Build the release package (`python3 tools/build.py mpc`), which generates `dist/MPC-Quest-v0.1.0-mpc14.zip`.
-2. Copy the `autorun/` folder contents (`mpselector.txt`, `start.sh`, `mpc-quest`) into your MP Selector app folder (for example `/SD/apps/MPC-Quest/`).
+1. Build the release package (`python3 tools/build.py mpc`), which generates `dist/MPC-Quest-v0.2.0-mpc14.zip`.
+2. Copy the `autorun/` folder (`mpselector.txt`, `start.sh`, `mpc-quest`) into `/SD/firmware/mpc-quest/autorun/` and copy `cover.rgb565` into `/SD/firmware/mpc-quest/`.
 3. Copy `MPC-Quest/` (`MPC-Quest/cartridges/01-day-one-beats/...`) to the root of your microSD card.
-4. Select **MPC Quest** in MP Selector. Press `SHIFT + STOP` at any time to exit cleanly back to MP Selector.
+4. Select **MPC Quest** in MP Selector. Press **Power** or **`SHIFT + STOP`** at any time to Exit, Reboot, or Power Off.
 
 ### Option B: Standalone microSD boot
 
-1. Extract `dist/MPC-Quest-v0.1.0-mpc14.zip` directly to the root of your microSD card (`autorun.sh`, `autorun/`, and `MPC-Quest/`).
+1. Extract `dist/MPC-Quest-v0.2.0-mpc14.zip` directly to the root of your microSD card (`autorun.sh`, `autorun/`, and `MPC-Quest/`).
 2. Insert the card, power on the MPC Sample, and accept the autorun prompt.
-3. Press `SHIFT + STOP` to exit back to Stock MPC OS.
 
 ## Building from source
 
@@ -73,12 +79,6 @@ python3 tools/build.py all    # Run all three
 
 You do not need to write C++ to add lessons, genres, or custom challenges. See [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md) for the declarative `cartridge.json` format, validator (`tools/lint_cartridge.py`), and Browser Simulator playtest workflow.
 
-## Roadmap
-
-- **Phase 1 (shipped):** Core C++17 engine, 4-lane color-coded Finger Drumming Highway, Campaign Map, `01-day-one-beats` starter cartridge, Browser Simulator, and 1.4.0.8 ARM64 build.
-- **Phase 2:** `shortcut_dojo` (hardware `SHIFT + Pad` combo speed drills) and `knob_lab` (`K1-K3` cutoff/reso/FX matching).
-- **Phase 3:** `chop_lab` (waveform transient sniper + flip highway), `ear_echo` (2-bar call-and-response scale trainer), and `.xpj` project export.
-
 ## License
 
-Engine and tools are licensed under [MIT](LICENSE). Starter cartridge assets in `cartridges/01-day-one-beats/` use CC0-1.0 / Dirt-Samples open drum hits.
+Engine and tools are licensed under [MIT](LICENSE). Starter cartridge assets in `cartridges/01-day-one-beats/` use Dirt-Samples drums and `jRhodes3d` electric piano chords (CC BY 4.0).

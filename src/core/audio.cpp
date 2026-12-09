@@ -39,7 +39,7 @@ void AudioEngine::init() {
     q_tail_.store_relaxed(0);
     master_vol_.store(0.85f);
     filter_cutoff_.store(1.0f);
-    filter_reso_.store(0.12f);
+    filter_reso_.store(0.15f);
     svf_ic1_l_ = svf_ic2_l_ = 0.0f;
     svf_ic1_r_ = svf_ic2_r_ = 0.0f;
     generate_click_samples();
@@ -55,7 +55,6 @@ void AudioEngine::reset_samples() {
 }
 
 void AudioEngine::generate_click_samples() {
-    // High accent click (1500 Hz crisp woodblock pop, 28 ms)
     const uint32_t len = 1235;
     if (pool_used_ + len * 2 > kSamplePoolCapacity) return;
 
@@ -66,7 +65,7 @@ void AudioEngine::generate_click_samples() {
         float t = static_cast<float>(i) / static_cast<float>(kSampleRate);
         float env = expf_mq(-t * 140.0f);
         float s = (sinf_mq(kTwoPi * 1550.0f * t) * 0.7f + sinf_mq(kTwoPi * 3100.0f * t) * 0.3f) * env;
-        sample_pool_[pool_used_++] = float_to_s16(s * 0.9f);
+        sample_pool_[pool_used_++] = float_to_s16(s * 0.85f);
     }
 
     click_lo_.offset = pool_used_;
@@ -76,12 +75,12 @@ void AudioEngine::generate_click_samples() {
         float t = static_cast<float>(i) / static_cast<float>(kSampleRate);
         float env = expf_mq(-t * 155.0f);
         float s = (sinf_mq(kTwoPi * 1000.0f * t) * 0.75f + sinf_mq(kTwoPi * 2000.0f * t) * 0.25f) * env;
-        sample_pool_[pool_used_++] = float_to_s16(s * 0.75f);
+        sample_pool_[pool_used_++] = float_to_s16(s * 0.7f);
     }
 }
 
-bool AudioEngine::load_wav(int pad, const uint8_t* data, size_t size) {
-    if (pad < 0 || pad >= kNumPads || !data || size < 44) return false;
+bool AudioEngine::load_wav(int slot, const uint8_t* data, size_t size) {
+    if (slot < 0 || slot >= kTotalSampleSlots || !data || size < 44) return false;
     if (data[0] != 'R' || data[1] != 'I' || data[2] != 'F' || data[3] != 'F') return false;
     if (data[8] != 'W' || data[9] != 'A' || data[10] != 'V' || data[11] != 'E') return false;
 
@@ -114,7 +113,6 @@ bool AudioEngine::load_wav(int pad, const uint8_t* data, size_t size) {
         pos += csize + (csize & 1u);
     }
 
-    // Support PCM (1) and IEEE float (3)
     if (!pcm_data || pcm_bytes == 0 || channels == 0 || channels > 2 || sr < 8000 || sr > 192000) {
         return false;
     }
@@ -129,7 +127,6 @@ bool AudioEngine::load_wav(int pad, const uint8_t* data, size_t size) {
     uint32_t src_frames = pcm_bytes / frame_bytes;
     if (src_frames == 0) return false;
 
-    // Limit single one-shot to 6 seconds so one giant file cannot starve other pads
     uint32_t max_dst_frames = static_cast<uint32_t>(kSampleRate * 6);
     double ratio = static_cast<double>(sr) / static_cast<double>(kSampleRate);
     uint32_t dst_frames = static_cast<uint32_t>(static_cast<double>(src_frames) / ratio);
@@ -176,38 +173,38 @@ bool AudioEngine::load_wav(int pad, const uint8_t* data, size_t size) {
         float frac = static_cast<float>(src_pos - static_cast<double>(idx));
         float s0 = read_frame_mono(idx);
         float s1 = read_frame_mono(idx + 1);
-        float out = s0 + (s1 - s0) * frac;
-        sample_pool_[pool_used_++] = float_to_s16(out);
+        sample_pool_[pool_used_++] = float_to_s16(s0 + (s1 - s0) * frac);
     }
 
-    slots_[pad].offset = start;
-    slots_[pad].length = dst_frames;
-    slots_[pad].loaded = true;
+    slots_[slot].offset = start;
+    slots_[slot].length = dst_frames;
+    slots_[slot].loaded = true;
     return true;
 }
 
-void AudioEngine::generate_synth_sample(int pad, SynthVoiceType type) {
-    if (pad < 0 || pad >= kNumPads) return;
+void AudioEngine::generate_synth_sample(int slot, SynthVoiceType type) {
+    if (slot < 0 || slot >= kTotalSampleSlots) return;
     if (type == SynthVoiceType::None) {
-        // Pick musical defaults by row/col
-        static const SynthVoiceType kDefaultMap[16] = {
-            SynthVoiceType::Kick, SynthVoiceType::Kick, SynthVoiceType::Bass, SynthVoiceType::Bass,
-            SynthVoiceType::Snare, SynthVoiceType::Clap, SynthVoiceType::Rim, SynthVoiceType::Snare,
-            SynthVoiceType::ClosedHat, SynthVoiceType::OpenHat, SynthVoiceType::Perc, SynthVoiceType::TomHigh,
-            SynthVoiceType::Chord1, SynthVoiceType::Chord2, SynthVoiceType::TomLow, SynthVoiceType::Perc,
+        static const SynthVoiceType kStdMap[kTotalSampleSlots] = {
+            SynthVoiceType::Kick, SynthVoiceType::Snare, SynthVoiceType::ClosedHat, SynthVoiceType::OpenHat,
+            SynthVoiceType::Kick, SynthVoiceType::Clap, SynthVoiceType::ClosedHat, SynthVoiceType::Ride,
+            SynthVoiceType::TomLow, SynthVoiceType::Rim, SynthVoiceType::TomHigh, SynthVoiceType::Perc,
+            SynthVoiceType::Chord1, SynthVoiceType::Chord2, SynthVoiceType::Chord1, SynthVoiceType::Chord2,
+            SynthVoiceType::Bass, SynthVoiceType::Bass, SynthVoiceType::Bass, SynthVoiceType::Bass,
+            SynthVoiceType::Chord1, SynthVoiceType::Chord2, SynthVoiceType::Perc, SynthVoiceType::Ride,
         };
-        type = kDefaultMap[pad];
+        type = kStdMap[slot];
     }
 
     uint32_t len = 14000;
     if (type == SynthVoiceType::ClosedHat || type == SynthVoiceType::Rim) len = 4800;
-    else if (type == SynthVoiceType::OpenHat) len = 18000;
-    else if (type == SynthVoiceType::Chord1 || type == SynthVoiceType::Chord2 || type == SynthVoiceType::Bass) len = 24000;
+    else if (type == SynthVoiceType::OpenHat || type == SynthVoiceType::Ride) len = 20000;
+    else if (type == SynthVoiceType::Chord1 || type == SynthVoiceType::Chord2 || type == SynthVoiceType::Bass) len = 28000;
 
     if (pool_used_ + len > kSamplePoolCapacity) return;
 
     uint32_t start = pool_used_;
-    uint32_t rng = 0x12345678u ^ (static_cast<uint32_t>(pad + 1) * 0x9E3779B9u);
+    uint32_t rng = 0x12345678u ^ (static_cast<uint32_t>(slot + 1) * 0x9E3779B9u);
     float phase = 0.0f;
     float hp_prev = 0.0f;
 
@@ -221,7 +218,7 @@ void AudioEngine::generate_synth_sample(int pad, SynthVoiceType type) {
                 phase += kTwoPi * pitch / static_cast<float>(kSampleRate);
                 float body = sinf_mq(phase) * expf_mq(-t * 6.5f);
                 float click = sinf_mq(kTwoPi * 900.0f * t) * expf_mq(-t * 160.0f) * 0.35f;
-                out = tanhf_mq((body + click) * 1.35f) * 0.92f;
+                out = tanhf_mq((body + click) * 1.45f) * 0.92f;
                 break;
             }
             case SynthVoiceType::Snare: {
@@ -231,8 +228,8 @@ void AudioEngine::generate_synth_sample(int pad, SynthVoiceType type) {
                 float n = xorshift_noise(rng);
                 float hp = n - hp_prev * 0.65f;
                 hp_prev = n;
-                float wires = hp * expf_mq(-t * 12.0f) * 0.65f;
-                out = tanhf_mq((body + wires) * 1.25f) * 0.85f;
+                float wires = hp * expf_mq(-t * 12.0f) * 0.68f;
+                out = tanhf_mq((body + wires) * 1.3f) * 0.88f;
                 break;
             }
             case SynthVoiceType::Clap: {
@@ -244,7 +241,7 @@ void AudioEngine::generate_synth_sample(int pad, SynthVoiceType type) {
                 else if (t < 0.020f) burst = expf_mq(-(t - 0.010f) * 180.0f);
                 else if (t < 0.030f) burst = expf_mq(-(t - 0.020f) * 180.0f);
                 else burst = expf_mq(-(t - 0.030f) * 14.0f);
-                out = tanhf_mq(hp * burst * 1.4f) * 0.8f;
+                out = tanhf_mq(hp * burst * 1.45f) * 0.82f;
                 break;
             }
             case SynthVoiceType::Rim: {
@@ -260,12 +257,14 @@ void AudioEngine::generate_synth_sample(int pad, SynthVoiceType type) {
                 out = (hp * 0.75f + metal) * expf_mq(-t * 48.0f) * 0.65f;
                 break;
             }
-            case SynthVoiceType::OpenHat: {
+            case SynthVoiceType::OpenHat:
+            case SynthVoiceType::Ride: {
                 float n = xorshift_noise(rng);
                 float hp = n - hp_prev * 0.88f;
                 hp_prev = n;
-                float metal = sinf_mq(kTwoPi * 5200.0f * t) * 0.25f + sinf_mq(kTwoPi * 7600.0f * t) * 0.25f;
-                out = (hp * 0.75f + metal) * expf_mq(-t * 8.5f) * 0.62f;
+                float f1 = (type == SynthVoiceType::Ride) ? 4600.0f : 5200.0f;
+                float metal = sinf_mq(kTwoPi * f1 * t) * 0.30f + sinf_mq(kTwoPi * 7400.0f * t) * 0.25f;
+                out = (hp * 0.68f + metal) * expf_mq(-t * 6.5f) * 0.62f;
                 break;
             }
             case SynthVoiceType::TomLow:
@@ -277,25 +276,25 @@ void AudioEngine::generate_synth_sample(int pad, SynthVoiceType type) {
                 break;
             }
             case SynthVoiceType::Bass: {
-                float f = (pad % 2 == 0) ? 55.0f : 65.41f;
+                static const float kBassFreqs[4] = {73.42f, 98.00f, 65.41f, 55.00f};
+                float f = kBassFreqs[slot & 3];
                 phase += kTwoPi * f / static_cast<float>(kSampleRate);
                 float s = sinf_mq(phase) * 0.75f + sinf_mq(phase * 2.0f) * 0.25f;
-                out = tanhf_mq(s * 1.4f) * expf_mq(-t * 4.5f) * 0.82f;
+                out = tanhf_mq(s * 1.4f) * expf_mq(-t * 3.0f) * 0.82f;
                 break;
             }
             case SynthVoiceType::Chord1:
             case SynthVoiceType::Chord2: {
-                // Warm Rhodes-style minor 7th / major 7th stab
-                const float f1 = (type == SynthVoiceType::Chord1) ? 220.0f : 261.63f;
-                const float f2 = (type == SynthVoiceType::Chord1) ? 261.63f : 329.63f;
-                const float f3 = (type == SynthVoiceType::Chord1) ? 329.63f : 392.00f;
-                const float f4 = (type == SynthVoiceType::Chord1) ? 392.00f : 493.88f;
-                float atk = clampf(t * 140.0f, 0.0f, 1.0f);
-                float env = atk * expf_mq(-t * 5.2f);
+                const float f1 = (type == SynthVoiceType::Chord1) ? 293.66f : 196.00f;
+                const float f2 = (type == SynthVoiceType::Chord1) ? 349.23f : 246.94f;
+                const float f3 = (type == SynthVoiceType::Chord1) ? 440.00f : 293.66f;
+                const float f4 = (type == SynthVoiceType::Chord1) ? 523.25f : 349.23f;
+                float atk = clampf(t * 120.0f, 0.0f, 1.0f);
+                float env = atk * expf_mq(-t * 3.8f);
                 float s = (sinf_mq(kTwoPi * f1 * t) + sinf_mq(kTwoPi * f2 * t) +
-                           sinf_mq(kTwoPi * f3 * t) + sinf_mq(kTwoPi * f4 * t)) * 0.26f;
-                float tine = sinf_mq(kTwoPi * f3 * 4.0f * t) * expf_mq(-t * 32.0f) * 0.14f;
-                out = (s + tine) * env * 0.9f;
+                           sinf_mq(kTwoPi * f3 * t) + sinf_mq(kTwoPi * f4 * t)) * 0.25f;
+                float tine = sinf_mq(kTwoPi * f3 * 3.0f * t) * expf_mq(-t * 28.0f) * 0.12f;
+                out = (s + tine) * env * 0.88f;
                 break;
             }
             case SynthVoiceType::Perc:
@@ -308,28 +307,28 @@ void AudioEngine::generate_synth_sample(int pad, SynthVoiceType type) {
         sample_pool_[pool_used_++] = float_to_s16(out);
     }
 
-    slots_[pad].offset = start;
-    slots_[pad].length = len;
-    slots_[pad].loaded = true;
+    slots_[slot].offset = start;
+    slots_[slot].length = len;
+    slots_[slot].loaded = true;
 }
 
-void AudioEngine::ensure_synth_fallbacks(const PadDef pads[kNumPads]) {
-    for (int i = 0; i < kNumPads; ++i) {
+void AudioEngine::ensure_synth_fallbacks(const PadDef pads[kTotalSampleSlots]) {
+    for (int i = 0; i < kTotalSampleSlots; ++i) {
         if (!slots_[i].loaded) {
             generate_synth_sample(i, pads[i].synth_fallback);
         }
     }
 }
 
-void AudioEngine::trigger_pad(int pad, float velocity_0_1, float pad_gain, float pan, int8_t choke_group) {
-    if (pad < 0 || pad >= kNumPads) return;
+void AudioEngine::trigger_pad(int slot, float velocity_0_1, float pad_gain, float pan, int8_t choke_group) {
+    if (slot < 0 || slot >= kTotalSampleSlots) return;
     uint32_t h = q_head_.load_relaxed();
     uint32_t next = (h + 1u) & kQueueMask;
-    if (next == q_tail_.load_acquire()) return; // Queue full
+    if (next == q_tail_.load_acquire()) return;
 
     TriggerCmd cmd;
     cmd.kind = 0;
-    cmd.pad = static_cast<uint8_t>(pad);
+    cmd.slot = static_cast<uint8_t>(slot);
     cmd.gain = clampf(velocity_0_1, 0.12f, 1.0f) * clampf(pad_gain, 0.0f, 2.0f);
     cmd.pan = clampf(pan, -1.0f, 1.0f);
     cmd.choke_group = choke_group;
@@ -344,7 +343,7 @@ void AudioEngine::trigger_click(bool accent, float gain) {
 
     TriggerCmd cmd;
     cmd.kind = 1;
-    cmd.pad = accent ? 1 : 0;
+    cmd.slot = accent ? 1 : 0;
     cmd.gain = clampf(gain, 0.0f, 1.5f);
     cmd.pan = 0.0f;
     cmd.choke_group = -1;
@@ -371,16 +370,15 @@ void AudioEngine::drain_triggers() {
 
         const SampleSlot* slot = nullptr;
         if (cmd.kind == 0) {
-            if (cmd.pad < kNumPads && slots_[cmd.pad].loaded) {
-                slot = &slots_[cmd.pad];
+            if (cmd.slot < kTotalSampleSlots && slots_[cmd.slot].loaded) {
+                slot = &slots_[cmd.slot];
             }
         } else {
-            slot = (cmd.pad != 0) ? &click_hi_ : &click_lo_;
+            slot = (cmd.slot != 0) ? &click_hi_ : &click_lo_;
             if (!slot->loaded) slot = nullptr;
         }
         if (!slot || slot->length == 0) continue;
 
-        // Choke matching group (e.g. closed hat cuts open hat)
         if (cmd.kind == 0 && cmd.choke_group >= 0) {
             for (int i = 0; i < kMaxVoices; ++i) {
                 if (voices_[i].active && voices_[i].choke_group == cmd.choke_group) {
@@ -389,7 +387,6 @@ void AudioEngine::drain_triggers() {
             }
         }
 
-        // Find free voice or steal oldest voice
         int chosen = -1;
         uint32_t max_pos = 0;
         for (int i = 0; i < kMaxVoices; ++i) {
@@ -404,9 +401,9 @@ void AudioEngine::drain_triggers() {
         }
         if (chosen < 0) chosen = 0;
 
-        float angle = (cmd.pan + 1.0f) * 0.25f * kPi; // 0 .. pi/2
+        float angle = (cmd.pan + 1.0f) * 0.25f * kPi;
         voices_[chosen].active = true;
-        voices_[chosen].pad = cmd.pad;
+        voices_[chosen].slot = cmd.slot;
         voices_[chosen].choke_group = (cmd.kind == 0) ? cmd.choke_group : -1;
         voices_[chosen].offset = slot->offset;
         voices_[chosen].length = slot->length;
@@ -425,15 +422,13 @@ void AudioEngine::render(float* out_l, float* out_r, int frames) {
     float cut_norm = filter_cutoff_.load();
     float res_norm = filter_reso_.load();
 
-    // Bypass SVF when knob is wide open (> 0.97) for pristine crisp highs
     bool use_filter = (cut_norm < 0.97f);
     float g = 0.0f, k = 1.0f, a1 = 0.0f, a2 = 0.0f, a3 = 0.0f;
     if (use_filter) {
-        // Exponential cutoff 140 Hz .. 16000 Hz
         float freq = 140.0f * expf_mq(cut_norm * 4.74f);
         freq = clampf(freq, 120.0f, 16500.0f);
         g = tanf_mq(kPi * freq / static_cast<float>(kSampleRate));
-        k = 2.0f - 1.82f * res_norm; // resonance Q
+        k = 2.0f - 1.82f * res_norm;
         a1 = 1.0f / (1.0f + g * (g + k));
         a2 = g * a1;
         a3 = g * a2;
@@ -471,7 +466,6 @@ void AudioEngine::render(float* out_l, float* out_r, int frames) {
             mix_r = v2_r;
         }
 
-        // Gentle soft limiter so multi-pad hits never harsh-clip
         out_l[i] = tanhf_mq(mix_l * vol);
         out_r[i] = tanhf_mq(mix_r * vol);
     }

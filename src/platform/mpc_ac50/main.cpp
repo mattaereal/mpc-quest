@@ -6,6 +6,8 @@
 #include "drm_display.h"
 #include "midi_surface.h"
 
+#include <fcntl.h>
+#include <linux/input.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -76,22 +78,57 @@ void load_cartridge_dir(mq::Engine& engine, const char* dir) {
     free(buf);
 
     int loaded = 0;
-    for (int p = 0; p < mq::kNumPads; ++p) {
-        const char* rel = engine.cartridge().pads[p].sample_path;
+    for (int s = 0; s < mq::kTotalSampleSlots; ++s) {
+        const char* rel = engine.cartridge().pads[s].sample_path;
         if (!rel || !rel[0]) continue;
         snprintf(path, sizeof(path), "%s/%s", dir, rel);
         uint8_t* wbuf = nullptr;
         size_t wlen = 0;
         if (read_file_bytes(path, &wbuf, &wlen)) {
-            if (engine.load_pad_wav(p, wbuf, wlen)) {
-                ++loaded;
-            }
+            if (engine.load_pad_wav(s, wbuf, wlen)) ++loaded;
             free(wbuf);
         }
     }
     engine.finalize_kit_audio();
     fprintf(stderr, "mpc-quest: loaded cartridge from %s (%d WAVs)\n", dir, loaded);
 }
+
+// Monitor Linux evdev power key (/dev/input/event0..7, KEY_POWER = 116)
+struct PowerKeyMonitor {
+    static constexpr int kMaxEv = 8;
+    int fds[kMaxEv];
+
+    void open_all() {
+        for (int i = 0; i < kMaxEv; ++i) {
+            char p[32];
+            snprintf(p, sizeof(p), "/dev/input/event%d", i);
+            fds[i] = ::open(p, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+        }
+    }
+
+    void close_all() {
+        for (int i = 0; i < kMaxEv; ++i) {
+            if (fds[i] >= 0) {
+                ::close(fds[i]);
+                fds[i] = -1;
+            }
+        }
+    }
+
+    bool poll_power_pressed() {
+        bool pressed = false;
+        struct input_event ev;
+        for (int i = 0; i < kMaxEv; ++i) {
+            if (fds[i] < 0) continue;
+            while (::read(fds[i], &ev, sizeof(ev)) == static_cast<ssize_t>(sizeof(ev))) {
+                if (ev.type == EV_KEY && ev.code == KEY_POWER && ev.value == 1) {
+                    pressed = true;
+                }
+            }
+        }
+        return pressed;
+    }
+};
 
 } // namespace
 
@@ -129,9 +166,12 @@ int main(int argc, char** argv) {
     mq::DrmDisplay display;
     mq::MidiSurface surface;
     mq::AlsaAudio audio;
+    PowerKeyMonitor pwr;
+    pwr.open_all();
 
     if (!display.open()) {
         fprintf(stderr, "mpc-quest: DRM display failed to open\n");
+        pwr.close_all();
         return 1;
     }
     surface.open();
@@ -139,10 +179,13 @@ int main(int argc, char** argv) {
 
     double last_tick = now_sec();
     double last_frame = 0.0;
-    constexpr double kFrameInterval = 1.0 / 30.0; // Smooth ~30 FPS on 25 MHz SPI LCD
+    constexpr double kFrameInterval = 1.0 / 30.0;
 
     while (!g_stop && !engine.quit_requested()) {
         surface.poll(engine);
+        if (pwr.poll_power_pressed()) {
+            engine.on_button(mq::Button::Power, true);
+        }
 
         double now = now_sec();
         float dt = static_cast<float>(now - last_tick);
@@ -165,11 +208,28 @@ int main(int argc, char** argv) {
             if (n > 0) write_file_bytes(save_path, sjson, n);
         }
 
-        usleep(4000); // ~250 Hz MIDI & timing tick (< 4 ms latency)
+        usleep(4000);
+    }
+
+    mq::ExitAction action = engine.exit_action();
+    if (save_path && engine.consume_save_dirty()) {
+        char sjson[4096];
+        size_t n = engine.export_save_json(sjson, sizeof(sjson));
+        if (n > 0) write_file_bytes(save_path, sjson, n);
     }
 
     audio.stop();
     surface.close();
     display.close();
+    pwr.close_all();
+    sync();
+
+    if (action == mq::ExitAction::Reboot) {
+        int rc = system("systemctl reboot");
+        (void)rc;
+    } else if (action == mq::ExitAction::PowerOff) {
+        int rc = system("systemctl poweroff");
+        (void)rc;
+    }
     return 0;
 }

@@ -18,10 +18,10 @@
 
   const ROW_BORDERS = ["#00e5ff", "#ffaa00", "#ff33cc", "#55ff44"];
   const DEFAULT_NAMES = [
-    "KICK", "KICK 2", "SUB 1", "SUB 2",
-    "SNARE", "CLAP", "RIM", "SNARE 2",
-    "CL HAT", "OP HAT", "PERC", "HI TOM",
-    "CHORD 1", "CHORD 2", "LO TOM", "ACCENT",
+    "KICK", "SNARE", "CL HAT", "OP HAT",
+    "808 KICK", "CLAP", "ALT HAT", "RIDE",
+    "LO TOM", "RIMSHOT", "HI TOM", "PERC",
+    "Dm9", "G13", "Cmaj9", "A7",
   ];
 
   let wasm = null;
@@ -140,10 +140,10 @@
         }
       } catch (_) {}
 
-      // Fetch WAV samples relative to cartridge.json
+      // Fetch WAV samples for all 24 slots (0..15 playable pads + 16..23 backing instruments)
       const baseDir = jsonUrl.slice(0, jsonUrl.lastIndexOf("/") + 1);
       let loadedWavs = 0;
-      for (let p = 0; p < 16; ++p) {
+      for (let p = 0; p < 24; ++p) {
         const pathLen = wasm.mq_get_pad_sample_path(p);
         if (pathLen > 0) {
           const relPath = readIoString(pathLen);
@@ -158,10 +158,24 @@
         }
       }
       wasm.mq_finalize_kit();
-      setStatus(`Loaded cartridge (${loadedWavs} WAV samples + synth fallbacks). Tap any pad or press Space!`);
+      refreshPadLabels();
+      setStatus(`Loaded cartridge (${loadedWavs} studio WAVs + Rhodes backing). Tap any pad or press Space!`);
       return true;
     } catch (_) {
       return false;
+    }
+  }
+
+  function refreshPadLabels() {
+    if (!wasm || !wasm.mq_get_physical_pad_label) return;
+    for (let p = 0; p < 16; ++p) {
+      const n = wasm.mq_get_physical_pad_label(p);
+      const el = document.getElementById(`pad-name-${p}`);
+      if (el && n > 0) el.textContent = readIoString(n);
+    }
+    const lb = document.getElementById("btn-layout");
+    if (lb && wasm.mq_get_layout) {
+      lb.textContent = wasm.mq_get_layout() === 1 ? "Layout: Mirrored" : "Layout: Standard";
     }
   }
 
@@ -171,6 +185,7 @@
     const bytes = new TextEncoder().encode(raw);
     const len = copyBytesToWasm(bytes);
     wasm.mq_load_save(len);
+    refreshPadLabels();
   }
 
   function persistSaveIfDirty() {
@@ -211,13 +226,27 @@
       imgData.data.set(new Uint8ClampedArray(wasm.memory.buffer, rgbaPtr, LCD_W * LCD_H * 4));
       ctx.putImageData(imgData, 0, 0);
       updatePadLedVisuals();
-      persistSaveIfDirty();
+      if (wasm.mq_consume_save_dirty && wasm.mq_consume_save_dirty()) {
+        const len = wasm.mq_export_save();
+        if (len > 0) localStorage.setItem(SAVE_KEY, readIoString(len));
+        refreshPadLabels();
+      }
     }
     requestAnimationFrame(frameLoop);
   }
 
   function bindControls() {
     audioBtn.addEventListener("click", ensureAudio);
+    const layoutBtn = document.getElementById("btn-layout");
+    if (layoutBtn) {
+      layoutBtn.addEventListener("click", () => {
+        ensureAudio();
+        if (wasm && wasm.mq_toggle_layout) {
+          wasm.mq_toggle_layout();
+          refreshPadLabels();
+        }
+      });
+    }
 
     document.querySelectorAll("[data-btn]").forEach((btnEl) => {
       const id = Number(btnEl.dataset.btn);

@@ -76,14 +76,32 @@ MQ_EXPORT void mq_finalize_kit() {
     g_engine.finalize_kit_audio();
 }
 
-MQ_EXPORT uint32_t mq_get_pad_sample_path(int pad) {
-    if (pad < 0 || pad >= mq::kNumPads) return 0;
-    const char* p = g_engine.cartridge().pads[pad].sample_path;
+MQ_EXPORT uint32_t mq_get_pad_sample_path(int slot) {
+    if (slot < 0 || slot >= mq::kTotalSampleSlots) return 0;
+    const char* p = g_engine.cartridge().pads[slot].sample_path;
     size_t n = mq::str_len(p);
     if (n >= kIoBufCap) n = kIoBufCap - 1;
     mq::mem_copy(g_io_buf, p, n);
     g_io_buf[n] = 0;
     return static_cast<uint32_t>(n);
+}
+
+MQ_EXPORT uint32_t mq_get_physical_pad_label(int pad) {
+    if (pad < 0 || pad >= mq::kNumPads) return 0;
+    const char* p = g_engine.physical_pad_label(pad);
+    size_t n = mq::str_len(p);
+    if (n >= kIoBufCap) n = kIoBufCap - 1;
+    mq::mem_copy(g_io_buf, p, n);
+    g_io_buf[n] = 0;
+    return static_cast<uint32_t>(n);
+}
+
+MQ_EXPORT void mq_toggle_layout() {
+    g_engine.toggle_layout();
+}
+
+MQ_EXPORT int mq_get_layout() {
+    return static_cast<int>(g_engine.layout());
 }
 
 MQ_EXPORT int mq_load_save(uint32_t len) {

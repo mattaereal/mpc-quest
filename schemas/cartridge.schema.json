@@ -24,7 +24,27 @@
           "choke_group": { "type": "integer", "minimum": -1, "maximum": 7 },
           "synth_fallback": {
             "type": "string",
-            "enum": ["kick", "snare", "closed_hat", "open_hat", "clap", "rim", "tom_low", "tom_high", "chord1", "chord2", "bass", "perc"]
+            "enum": ["kick", "snare", "closed_hat", "open_hat", "clap", "rim", "tom_low", "tom_high", "chord1", "chord2", "bass", "perc", "ride"]
+          }
+        }
+      }
+    },
+    "backing_kit": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "type": "object",
+        "required": ["slot", "name"],
+        "properties": {
+          "slot": { "type": "integer", "minimum": 16, "maximum": 23 },
+          "name": { "type": "string", "minLength": 1, "maxLength": 22 },
+          "sample": { "type": "string", "maxLength": 94 },
+          "gain": { "type": "number", "minimum": 0.05, "maximum": 2.0 },
+          "pan": { "type": "number", "minimum": -1.0, "maximum": 1.0 },
+          "choke_group": { "type": "integer", "minimum": -1, "maximum": 7 },
+          "synth_fallback": {
+            "type": "string",
+            "enum": ["kick", "snare", "closed_hat", "open_hat", "clap", "rim", "tom_low", "tom_high", "chord1", "chord2", "bass", "perc", "ride"]
           }
         }
       }
@@ -42,7 +62,7 @@
           "subtitle": { "type": "string", "maxLength": 46 },
           "tip": { "type": "string", "maxLength": 92 },
           "tier": { "type": "integer", "minimum": 1, "maximum": 4 },
-          "mode": { "type": "string", "enum": ["beat_highway", "shortcut_dojo", "knob_lab", "chop_lab", "ear_echo"] },
+          "mode": { "type": "string", "enum": ["beat_highway", "ear_echo", "layer_builder", "shortcut_dojo", "knob_lab", "chop_lab"] },
           "bpm": { "type": "number", "minimum": 40, "maximum": 220 },
           "bars": { "type": "integer", "minimum": 1, "maximum": 32 },
           "count_in_beats": { "type": "integer", "minimum": 0, "maximum": 8 },
@@ -58,6 +78,19 @@
                 "pad": { "type": "integer", "minimum": 0, "maximum": 15 },
                 "vel": { "type": "integer", "minimum": 1, "maximum": 127 },
                 "accent": { "type": "boolean" }
+              }
+            }
+          },
+          "backing": {
+            "type": "array",
+            "maxItems": 256,
+            "items": {
+              "type": "object",
+              "required": ["beat", "slot"],
+              "properties": {
+                "beat": { "type": "number", "minimum": 0 },
+                "slot": { "type": "integer", "minimum": 0, "maximum": 23 },
+                "vel": { "type": "integer", "minimum": 1, "maximum": 127 }
               }
             }
           }

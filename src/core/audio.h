@@ -6,7 +6,7 @@
 namespace mq {
 
 struct AtomicU32 {
-    uint32_t v = 0;
+    uint32_t v;
     uint32_t load_acquire() const {
 #if defined(__wasm__)
         return v;
@@ -65,7 +65,7 @@ struct SampleSlot {
 
 struct Voice {
     bool active;
-    uint8_t pad;
+    uint8_t slot;
     int8_t choke_group;
     uint32_t offset;
     uint32_t length;
@@ -75,8 +75,8 @@ struct Voice {
 };
 
 struct TriggerCmd {
-    uint8_t kind;     // 0 = pad, 1 = click
-    uint8_t pad;      // 0..15 or 0/1 for click accent
+    uint8_t kind;     // 0 = sample slot (0..23), 1 = click
+    uint8_t slot;     // 0..23 or 0/1 for click accent
     float gain;
     float pan;
     int8_t choke_group;
@@ -87,18 +87,17 @@ public:
     void init();
     void reset_samples();
 
-    // Load a WAV file from raw bytes into pad slot 0..15 (mono resampled to 44.1 kHz).
-    // Returns true on success. Call when audio is idle or before starting a cartridge.
-    bool load_wav(int pad, const uint8_t* data, size_t size);
+    // Load a WAV file from raw bytes into sample slot 0..23 (mono resampled to 44.1 kHz).
+    bool load_wav(int slot, const uint8_t* data, size_t size);
 
-    // Generate synthesized fallback samples for any pad without a loaded WAV.
-    void ensure_synth_fallbacks(const PadDef pads[kNumPads]);
+    // Generate synthesized fallback samples for any slot without a loaded WAV.
+    void ensure_synth_fallbacks(const PadDef pads[kTotalSampleSlots]);
 
-    // Thread-safe lock-free triggers (called from UI/MIDI thread)
-    void trigger_pad(int pad, float velocity_0_1, float pad_gain, float pan, int8_t choke_group);
+    // Thread-safe lock-free triggers
+    void trigger_pad(int slot, float velocity_0_1, float pad_gain, float pan, int8_t choke_group);
     void trigger_click(bool accent, float gain = 0.45f);
 
-    // Master parameters (atomic-friendly floats)
+    // Master parameters
     void set_master_volume(float vol_0_1);
     void set_filter(float cutoff_norm_0_1, float reso_norm_0_1);
 
@@ -106,12 +105,12 @@ public:
     void render(float* out_l, float* out_r, int frames);
     void render_s32_interleaved(int32_t* out_lr, int frames);
 
-    bool is_pad_loaded(int pad) const {
-        return (pad >= 0 && pad < kNumPads) ? slots_[pad].loaded : false;
+    bool is_pad_loaded(int slot) const {
+        return (slot >= 0 && slot < kTotalSampleSlots) ? slots_[slot].loaded : false;
     }
 
 private:
-    void generate_synth_sample(int pad, SynthVoiceType type);
+    void generate_synth_sample(int slot, SynthVoiceType type);
     void generate_click_samples();
     void drain_triggers();
 
@@ -119,25 +118,24 @@ private:
     static constexpr uint32_t kQueueMask = kQueueCap - 1;
 
     int16_t sample_pool_[kSamplePoolCapacity];
-    uint32_t pool_used_ = 0;
+    uint32_t pool_used_;
 
-    SampleSlot slots_[kNumPads];
+    SampleSlot slots_[kTotalSampleSlots];
     SampleSlot click_hi_;
     SampleSlot click_lo_;
 
     Voice voices_[kMaxVoices];
 
     TriggerCmd queue_[kQueueCap];
-    AtomicU32 q_head_{};
-    AtomicU32 q_tail_{};
+    AtomicU32 q_head_;
+    AtomicU32 q_tail_;
 
     AtomicF32 master_vol_;
     AtomicF32 filter_cutoff_;
     AtomicF32 filter_reso_;
 
-    // Stereo 2-pole State Variable Filter state
-    float svf_ic1_l_ = 0.0f, svf_ic2_l_ = 0.0f;
-    float svf_ic1_r_ = 0.0f, svf_ic2_r_ = 0.0f;
+    float svf_ic1_l_, svf_ic2_l_;
+    float svf_ic1_r_, svf_ic2_r_;
 };
 
 } // namespace mq

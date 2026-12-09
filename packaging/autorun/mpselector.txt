@@ -1,5 +1,5 @@
 name: MPC Quest
 start: start.sh
 akai: 1.4.0.8
-version: 0.1.0
-quit: Shift+Stop
+version: 0.2.0
+quit: Power or Shift+Stop

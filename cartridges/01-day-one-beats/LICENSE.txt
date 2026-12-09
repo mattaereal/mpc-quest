@@ -1,3 +1,4 @@
-Samples in kits/ are sourced from Dirt-Samples (https://github.com/tidalcycles/Dirt-Samples),
-which distributes public domain / CC0 / permissive open drum hits for creative reuse.
-Cartridge definitions and charts in cartridge.json are released under CC0-1.0.
+Starter cartridge assets for 01-day-one-beats:
+- Drum one-shots in kits/ are derived from Dirt-Samples (https://github.com/tidalcycles/Dirt-Samples, CC0 / permissive open drum hits).
+- Electric piano chords (chord_1.wav..chord_4.wav) are derived from jRhodes3d (https://github.com/sfzinstruments/jlearman.jRhodes3d), licensed under CC BY 4.0.
+- Bass notes (bass_d.wav..bass_a.wav) and cartridge.json charts are released under CC0-1.0.

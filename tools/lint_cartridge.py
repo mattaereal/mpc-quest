@@ -8,10 +8,10 @@ import sys
 from pathlib import Path
 
 ALLOWED_LICENSES = {"CC0-1.0", "MIT", "CC-BY-4.0", "CC-BY-SA-4.0"}
-ALLOWED_MODES = {"beat_highway", "shortcut_dojo", "knob_lab", "chop_lab", "ear_echo"}
+ALLOWED_MODES = {"beat_highway", "ear_echo", "layer_builder", "shortcut_dojo", "knob_lab", "chop_lab"}
 ALLOWED_SYNTHS = {
     "kick", "snare", "closed_hat", "open_hat", "clap", "rim",
-    "tom_low", "tom_high", "chord1", "chord2", "bass", "perc",
+    "tom_low", "tom_high", "chord1", "chord2", "bass", "perc", "ride",
 }
 MAX_WAV_BYTES = 1024 * 1024
 MAX_TOTAL_KIT_BYTES = 5 * 1024 * 1024
@@ -106,6 +106,23 @@ def validate_cartridge(cart_dir: Path) -> tuple[list[str], list[str]]:
             wav_err = inspect_wav(wav_path)
             if wav_err:
                 errors.append(f"kit[{idx}]: {sample}: {wav_err}")
+
+    # Validate backing_kit WAVs (slots 16..23)
+    for idx, entry in enumerate(data.get("backing_kit", [])):
+        slot = entry.get("slot")
+        if not isinstance(slot, int) or not (16 <= slot <= 23):
+            errors.append(f"backing_kit[{idx}]: slot must be integer 16..23, got {slot!r}")
+            continue
+        sample = entry.get("sample", "")
+        if sample:
+            wav_path = (cart_dir / sample).resolve()
+            if not wav_path.is_file():
+                errors.append(f"backing_kit[{idx}]: missing WAV file: {sample}")
+            else:
+                total_wav_bytes += wav_path.stat().st_size
+                wav_err = inspect_wav(wav_path)
+                if wav_err:
+                    errors.append(f"backing_kit[{idx}]: {sample}: {wav_err}")
 
     if total_wav_bytes > MAX_TOTAL_KIT_BYTES:
         warnings.append(f"Total kit WAV size is {total_wav_bytes / (1024 * 1024):.2f} MB (recommended <= 5 MB)")
