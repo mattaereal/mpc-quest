@@ -98,10 +98,18 @@ void Engine::init() {
     prev_screen_ = Screen::ModeSelect;
     active_hub_ = ChallengeHub::BeatHighway;
     layout_ = PadLayout::Standard;
+    theme_ = UiTheme::NightDeck;
+    font_ = UiFont::ModernSans;
+    settings_cursor_ = 0;
+    settings_reset_confirm_ = false;
+    power_cursor_ = 1; // Default highlight: Launch MPC App (B1=STAY, B2=POWER OFF confirm, B3=Selected)
+    power_confirm_ = false;
     builder_strict_ = true;
     save_.builder_strict = 1;
     knob_blind_ = false;
     save_.knob_blind = 0;
+    save_.theme = 0;
+    save_.font = 0;
     paused_ = false;
     selected_lesson_ = 0;
 
@@ -277,6 +285,166 @@ void Engine::toggle_layout() {
     audio_.trigger_click(true, 0.3f);
 }
 
+const char* Engine::theme_name(UiTheme t) {
+    switch (t) {
+        case UiTheme::NightDeck:    return "NIGHT DECK";
+        case UiTheme::MpcClassic:   return "MPC CLASSIC";
+        case UiTheme::StudioDay:    return "STUDIO DAY";
+        case UiTheme::VintageLcd:   return "VINTAGE LCD";
+        case UiTheme::Synthwave:    return "SYNTHWAVE";
+        case UiTheme::HighContrast: return "HI-CONTRAST";
+        default:                    return "NIGHT DECK";
+    }
+}
+
+const char* Engine::font_name(UiFont f) {
+    switch (f) {
+        case UiFont::ModernSans:  return "MODERN SANS";
+        case UiFont::BoldDisplay: return "BOLD DISPLAY";
+        case UiFont::RetroPixel:  return "RETRO PIXEL";
+        default:                  return "MODERN SANS";
+    }
+}
+
+void Engine::set_theme(UiTheme theme) {
+    int idx = clampi(static_cast<int>(theme), 0, static_cast<int>(UiTheme::Count) - 1);
+    theme_ = static_cast<UiTheme>(idx);
+    save_.theme = static_cast<uint8_t>(idx);
+    save_dirty_ = true;
+}
+
+void Engine::set_font(UiFont font) {
+    int idx = clampi(static_cast<int>(font), 0, static_cast<int>(UiFont::Count) - 1);
+    font_ = static_cast<UiFont>(idx);
+    save_.font = static_cast<uint8_t>(idx);
+    save_dirty_ = true;
+}
+
+void Engine::cycle_theme(int delta) {
+    int n = static_cast<int>(UiTheme::Count);
+    int cur = static_cast<int>(theme_);
+    int next = (cur + (delta >= 0 ? 1 : -1) + n) % n;
+    set_theme(static_cast<UiTheme>(next));
+    audio_.trigger_click(true, 0.28f);
+}
+
+void Engine::cycle_font(int delta) {
+    int n = static_cast<int>(UiFont::Count);
+    int cur = static_cast<int>(font_);
+    int next = (cur + (delta >= 0 ? 1 : -1) + n) % n;
+    set_font(static_cast<UiFont>(next));
+    audio_.trigger_click(true, 0.28f);
+}
+
+void Engine::reset_progress() {
+    uint8_t keep_layout = save_.layout;
+    uint8_t keep_strict = save_.builder_strict;
+    uint8_t keep_blind = save_.knob_blind;
+    uint8_t keep_theme = save_.theme;
+    uint8_t keep_font = save_.font;
+    mem_zero(&save_, sizeof(save_));
+    save_.layout = keep_layout;
+    save_.builder_strict = keep_strict;
+    save_.knob_blind = keep_blind;
+    save_.theme = keep_theme;
+    save_.font = keep_font;
+    save_dirty_ = true;
+    settings_reset_confirm_ = false;
+    audio_.trigger_click(true, 0.42f);
+}
+
+void Engine::restore_mix_for_exit() {
+    if (mix_saved_) {
+        ghost_mix_ = saved_ghost_mix_;
+        backing_vol_ = saved_backing_vol_;
+        filter_cutoff_ = saved_filter_cutoff_;
+        mix_saved_ = false;
+    }
+    audio_.reset_fx();
+    audio_.set_filter(filter_cutoff_, 0.18f);
+}
+
+void Engine::execute_power_selection() {
+    if (power_cursor_ == 0) {
+        power_confirm_ = false;
+        set_screen(prev_screen_);
+        audio_.trigger_click(false, 0.28f);
+    } else if (power_cursor_ == 1) {
+        restore_mix_for_exit();
+        power_confirm_ = false;
+        exit_action_ = ExitAction::LaunchMpcApp;
+    } else if (power_cursor_ == 2) {
+        restore_mix_for_exit();
+        power_confirm_ = false;
+        exit_action_ = ExitAction::ReturnToSelector;
+    } else if (power_cursor_ == 3) {
+        if (!power_confirm_) {
+            power_confirm_ = true;
+            audio_.trigger_click(true, 0.35f);
+        } else {
+            restore_mix_for_exit();
+            power_confirm_ = false;
+            exit_action_ = ExitAction::Reboot;
+        }
+    } else if (power_cursor_ == 4) {
+        if (!power_confirm_) {
+            power_confirm_ = true;
+            audio_.trigger_click(true, 0.35f);
+        } else {
+            restore_mix_for_exit();
+            power_confirm_ = false;
+            exit_action_ = ExitAction::PowerOff;
+        }
+    }
+}
+
+void Engine::activate_settings_row(int dir) {
+    if (settings_cursor_ != 7) settings_reset_confirm_ = false;
+    switch (settings_cursor_) {
+        case 0:
+            cycle_theme(dir);
+            break;
+        case 1:
+            cycle_font(dir);
+            break;
+        case 2:
+            toggle_layout();
+            break;
+        case 3:
+            builder_strict_ = !builder_strict_;
+            save_.builder_strict = builder_strict_ ? 1 : 0;
+            save_dirty_ = true;
+            audio_.trigger_click(true, 0.28f);
+            break;
+        case 4:
+            knob_blind_ = !knob_blind_;
+            save_.knob_blind = knob_blind_ ? 1 : 0;
+            save_dirty_ = true;
+            audio_.trigger_click(true, 0.28f);
+            break;
+        case 5:
+            set_screen(Screen::HelpOverlay);
+            audio_.trigger_click(true, 0.32f);
+            break;
+        case 6:
+            power_cursor_ = 1;
+            power_confirm_ = false;
+            set_screen(Screen::PowerMenu);
+            audio_.trigger_click(true, 0.32f);
+            break;
+        case 7:
+            if (!settings_reset_confirm_) {
+                settings_reset_confirm_ = true;
+                audio_.trigger_click(false, 0.35f);
+            } else {
+                reset_progress();
+            }
+            break;
+        default:
+            break;
+    }
+}
+
 bool Engine::load_cartridge_json(const char* json, size_t len) {
     if (!parse_cartridge_json(json, len, staging_cart_)) return false;
     if (mix_saved_) {
@@ -318,6 +486,8 @@ bool Engine::load_save_json(const char* json, size_t len) {
         layout_ = (save_.layout == 1) ? PadLayout::Mirrored : PadLayout::Standard;
         builder_strict_ = (save_.builder_strict != 0);
         knob_blind_ = (save_.knob_blind != 0);
+        theme_ = static_cast<UiTheme>(clampi(save_.theme, 0, static_cast<int>(UiTheme::Count) - 1));
+        font_ = static_cast<UiFont>(clampi(save_.font, 0, static_cast<int>(UiFont::Count) - 1));
         for (int i = 0; i < cart_.lesson_count; ++i) remap_lesson_pads(cart_.lessons[i]);
         update_leds();
     }
@@ -1441,6 +1611,27 @@ void Engine::on_pad(int pad, uint8_t velocity, bool pressed) {
         return;
     }
 
+    // SHIFT + Pad 16 (Project / System Settings) opens Settings from anywhere except Shortcut Dojo drills
+    if (shift_held_ && pad == 15) {
+        bool in_dojo = (screen_ == Screen::Playing &&
+                        cart_.lessons[selected_lesson_].mode == LessonMode::ShortcutDojo);
+        if (!in_dojo) {
+            if (screen_ == Screen::Settings) {
+                settings_reset_confirm_ = false;
+                set_screen(prev_screen_);
+            } else {
+                if (screen_ != Screen::PowerMenu && screen_ != Screen::HelpOverlay) {
+                    prev_screen_ = screen_;
+                }
+                settings_reset_confirm_ = false;
+                set_screen(Screen::Settings);
+            }
+            audio_.trigger_click(true, 0.32f);
+            update_leds();
+            return;
+        }
+    }
+
     switch (screen_) {
         case Screen::ModeSelect:
             if (pad < static_cast<int>(ChallengeHub::Count)) {
@@ -1498,9 +1689,29 @@ void Engine::on_pad(int pad, uint8_t velocity, bool pressed) {
             pad_flash_grade_[pad] = HitGrade::None;
             break;
 
+        case Screen::Settings:
+            if (pad >= 0 && pad < 8) {
+                if (settings_cursor_ == pad) {
+                    activate_settings_row(1);
+                } else {
+                    settings_cursor_ = pad;
+                    settings_reset_confirm_ = false;
+                    audio_.trigger_click(false, 0.22f);
+                }
+            }
+            break;
+
         case Screen::HelpOverlay:
-        case Screen::PowerMenu:
             set_screen(prev_screen_);
+            break;
+
+        case Screen::PowerMenu:
+            if (power_confirm_) {
+                power_confirm_ = false;
+                audio_.trigger_click(false, 0.25f);
+            } else {
+                set_screen(prev_screen_);
+            }
             break;
 
         case Screen::Boot:
@@ -1554,23 +1765,26 @@ void Engine::on_button(Button btn, bool pressed) {
         return;
     }
 
-    // Physical Power button or SHIFT+STOP / SHIFT+WHEEL opens the Power/System Menu
+    // Physical Power button or SHIFT+STOP / SHIFT+WHEEL opens (or closes) the Power/System Modal
     if (btn == Button::Power || (shift_held_ && (btn == Button::Stop || btn == Button::WheelPush))) {
         if (screen_ == Screen::PowerMenu) {
-            if (mix_saved_) {
-                ghost_mix_ = saved_ghost_mix_;
-                backing_vol_ = saved_backing_vol_;
-                filter_cutoff_ = saved_filter_cutoff_;
-                mix_saved_ = false;
+            if (power_confirm_) {
+                power_confirm_ = false;
+                audio_.trigger_click(false, 0.28f);
+            } else {
+                set_screen(prev_screen_);
+                audio_.trigger_click(false, 0.28f);
             }
-            audio_.reset_fx();
-            audio_.set_filter(filter_cutoff_, 0.18f);
-            exit_action_ = ExitAction::ReturnToSelector;
         } else {
-            prev_screen_ = screen_;
+            if (screen_ != Screen::Settings && screen_ != Screen::HelpOverlay) {
+                prev_screen_ = screen_;
+            }
+            power_cursor_ = 1; // Default highlight: Launch MPC App (B1=STAY, B2=POWER OFF confirm)
+            power_confirm_ = false;
             set_screen(Screen::PowerMenu);
             audio_.trigger_click(true, 0.35f);
         }
+        update_leds();
         return;
     }
 
@@ -1627,7 +1841,14 @@ void Engine::on_button(Button btn, bool pressed) {
     }
 
     if (btn == Button::Minus) {
-        if (shift_held_ && screen_ == Screen::Playing &&
+        if (screen_ == Screen::Settings) {
+            activate_settings_row(-1);
+            update_leds();
+        } else if (screen_ == Screen::PowerMenu && !power_confirm_) {
+            power_cursor_ = (power_cursor_ + 4) % 5;
+            audio_.trigger_click(false, 0.22f);
+            update_leds();
+        } else if (shift_held_ && screen_ == Screen::Playing &&
             cart_.lessons[selected_lesson_].mode == LessonMode::LayerBuilder &&
             seq_.phase == BuilderPhase::Recording) {
             builder_undo();
@@ -1639,7 +1860,14 @@ void Engine::on_button(Button btn, bool pressed) {
         return;
     }
     if (btn == Button::Plus) {
-        if (shift_held_ && screen_ == Screen::Playing &&
+        if (screen_ == Screen::Settings) {
+            activate_settings_row(1);
+            update_leds();
+        } else if (screen_ == Screen::PowerMenu && !power_confirm_) {
+            power_cursor_ = (power_cursor_ + 1) % 5;
+            audio_.trigger_click(false, 0.22f);
+            update_leds();
+        } else if (shift_held_ && screen_ == Screen::Playing &&
             cart_.lessons[selected_lesson_].mode == LessonMode::LayerBuilder &&
             seq_.phase == BuilderPhase::Recording) {
             builder_redo();
@@ -1655,7 +1883,9 @@ void Engine::on_button(Button btn, bool pressed) {
         case Screen::ModeSelect:
             if (btn == Button::B1) {
                 prev_screen_ = Screen::ModeSelect;
-                set_screen(Screen::HelpOverlay);
+                settings_reset_confirm_ = false;
+                set_screen(Screen::Settings);
+                audio_.trigger_click(true, 0.30f);
             } else if (btn == Button::B2) {
                 toggle_layout();
             } else if (btn == Button::B3 || btn == Button::Play || btn == Button::WheelPush) {
@@ -1962,6 +2192,22 @@ void Engine::on_button(Button btn, bool pressed) {
             }
             break;
 
+        case Screen::Settings:
+            if (btn == Button::B1 || btn == Button::Stop) {
+                settings_reset_confirm_ = false;
+                set_screen(prev_screen_);
+                audio_.trigger_click(false, 0.25f);
+            } else if (btn == Button::B2) {
+                settings_reset_confirm_ = false;
+                power_cursor_ = 1;
+                power_confirm_ = false;
+                set_screen(Screen::PowerMenu);
+                audio_.trigger_click(true, 0.32f);
+            } else if (btn == Button::B3 || btn == Button::WheelPush || btn == Button::Play) {
+                activate_settings_row(1);
+            }
+            break;
+
         case Screen::HelpOverlay:
             if (btn == Button::B1 || btn == Button::B3 || btn == Button::Stop || btn == Button::WheelPush) {
                 set_screen(prev_screen_);
@@ -1971,20 +2217,24 @@ void Engine::on_button(Button btn, bool pressed) {
             break;
 
         case Screen::PowerMenu:
-            if (btn == Button::B1 || btn == Button::B2 || btn == Button::B3) {
-                if (mix_saved_) {
-                    ghost_mix_ = saved_ghost_mix_;
-                    backing_vol_ = saved_backing_vol_;
-                    filter_cutoff_ = saved_filter_cutoff_;
-                    mix_saved_ = false;
+            if (power_confirm_) {
+                if (btn == Button::B1 || btn == Button::Stop) {
+                    power_confirm_ = false;
+                    audio_.trigger_click(false, 0.25f);
+                } else if (btn == Button::B3 || btn == Button::WheelPush) {
+                    execute_power_selection();
                 }
-                audio_.reset_fx();
-                audio_.set_filter(filter_cutoff_, 0.18f);
-                if (btn == Button::B1) exit_action_ = ExitAction::ReturnToSelector;
-                else if (btn == Button::B2) exit_action_ = ExitAction::Reboot;
-                else exit_action_ = ExitAction::PowerOff;
-            } else if (btn == Button::Stop) {
-                set_screen(prev_screen_);
+            } else {
+                if (btn == Button::B1 || btn == Button::Stop) {
+                    set_screen(prev_screen_);
+                    audio_.trigger_click(false, 0.25f);
+                } else if (btn == Button::B2) {
+                    power_cursor_ = 4; // Power Off with confirmation!
+                    power_confirm_ = true;
+                    audio_.trigger_click(true, 0.35f);
+                } else if (btn == Button::B3 || btn == Button::WheelPush || btn == Button::Play) {
+                    execute_power_selection();
+                }
             }
             break;
 
@@ -2066,7 +2316,24 @@ void Engine::on_knob(Knob knob, uint8_t value_0_127) {
 
 void Engine::on_encoder(int delta) {
     if (delta == 0) return;
-    if (screen_ == Screen::ModeSelect) {
+    if (screen_ == Screen::Settings) {
+        int next = clampi(settings_cursor_ + (delta > 0 ? 1 : -1), 0, 7);
+        if (next != settings_cursor_) {
+            settings_cursor_ = next;
+            settings_reset_confirm_ = false;
+            audio_.trigger_click(false, 0.20f);
+            update_leds();
+        }
+    } else if (screen_ == Screen::PowerMenu) {
+        if (!power_confirm_) {
+            int next = clampi(power_cursor_ + (delta > 0 ? 1 : -1), 0, 4);
+            if (next != power_cursor_) {
+                power_cursor_ = next;
+                audio_.trigger_click(false, 0.20f);
+                update_leds();
+            }
+        }
+    } else if (screen_ == Screen::ModeSelect) {
         int cur = static_cast<int>(active_hub_);
         int next = clampi(cur + (delta > 0 ? 1 : -1), 0, static_cast<int>(ChallengeHub::Count) - 1);
         if (next != cur) {
@@ -2748,6 +3015,23 @@ void Engine::update_leds() {
                 if (b > pad_leds_255_[p][2]) pad_leds_255_[p][2] = b;
             }
         }
+    } else if (screen_ == Screen::Settings) {
+        for (int p = 0; p < 8; ++p) {
+            bool active = (p == settings_cursor_);
+            Rgb col = (p == 7) ? Rgb{255, 74, 92} : (p == 6 ? Rgb{255, 186, 40} : Rgb{0, 229, 255});
+            float sc = active ? 0.95f : 0.20f;
+            pad_leds_255_[p][0] = static_cast<uint8_t>(col.r * sc);
+            pad_leds_255_[p][1] = static_cast<uint8_t>(col.g * sc);
+            pad_leds_255_[p][2] = static_cast<uint8_t>(col.b * sc);
+        }
+        // Highlight Pad 16 gently as the Settings toggle pad
+        pad_leds_255_[15][0] = 200;
+        pad_leds_255_[15][1] = 220;
+        pad_leds_255_[15][2] = 255;
+    } else if (screen_ == Screen::PowerMenu) {
+        btn_leds_[static_cast<int>(Button::B1)] = 160;
+        btn_leds_[static_cast<int>(Button::B2)] = power_confirm_ ? 40 : 220;
+        btn_leds_[static_cast<int>(Button::B3)] = 255;
     } else if (screen_ == Screen::Results) {
         for (int p = 0; p < kNumPads; ++p) {
             Rgb col = kRowColors[pad_row(p)];

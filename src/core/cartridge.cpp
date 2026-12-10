@@ -1049,6 +1049,14 @@ bool parse_save_json(const char* json, size_t len, SaveData& out) {
                 double n = 0;
                 if (!r.parse_number(n)) return false;
                 out.knob_blind = (static_cast<int>(n) != 0) ? 1 : 0;
+            } else if (str_eq(key, "theme")) {
+                double n = 0;
+                if (!r.parse_number(n)) return false;
+                out.theme = static_cast<uint8_t>(clampi(static_cast<int>(n), 0, static_cast<int>(UiTheme::Count) - 1));
+            } else if (str_eq(key, "font")) {
+                double n = 0;
+                if (!r.parse_number(n)) return false;
+                out.font = static_cast<uint8_t>(clampi(static_cast<int>(n), 0, static_cast<int>(UiFont::Count) - 1));
             } else if (str_eq(key, "lesson_count")) {
                 double n = 0;
                 if (!r.parse_number(n)) return false;
@@ -1143,6 +1151,10 @@ size_t serialize_save_json(const SaveData& save, char* out, size_t cap) {
     str_append_uint(out, cap, save.builder_strict);
     str_append(out, cap, ",\"knob_blind\":");
     str_append_uint(out, cap, save.knob_blind);
+    str_append(out, cap, ",\"theme\":");
+    str_append_uint(out, cap, save.theme);
+    str_append(out, cap, ",\"font\":");
+    str_append_uint(out, cap, save.font);
     str_append(out, cap, ",\"lesson_count\":");
     str_append_uint(out, cap, static_cast<uint32_t>(cnt));
     str_append(out, cap, ",\"lessons\":[");

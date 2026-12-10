@@ -9,18 +9,152 @@ namespace mq {
 
 namespace {
 
-constexpr uint32_t kColBg        = rgb32(10, 13, 20);
-constexpr uint32_t kColPanel     = rgb32(18, 24, 36);
-constexpr uint32_t kColPanelHi   = rgb32(28, 36, 54);
-constexpr uint32_t kColBorder    = rgb32(48, 60, 84);
-constexpr uint32_t kColText      = rgb32(236, 242, 250);
-constexpr uint32_t kColDim       = rgb32(138, 152, 178);
-constexpr uint32_t kColGreen     = rgb32(48, 232, 118);
-constexpr uint32_t kColAmber     = rgb32(255, 186, 40);
-constexpr uint32_t kColRed       = rgb32(255, 74, 92);
-constexpr uint32_t kColCrimson   = rgb32(232, 34, 68);
-constexpr uint32_t kColGold      = rgb32(255, 214, 64);
-constexpr uint32_t kColCyan      = rgb32(0, 229, 255);
+struct ThemePalette {
+    uint32_t bg;
+    uint32_t header;
+    uint32_t panel;
+    uint32_t panel_hi;
+    uint32_t inset;
+    uint32_t border;
+    uint32_t text;
+    uint32_t dim;
+    uint32_t green;
+    uint32_t amber;
+    uint32_t red;
+    uint32_t crimson;
+    uint32_t gold;
+    uint32_t cyan;
+    bool is_light;
+};
+
+constexpr ThemePalette kThemes[static_cast<int>(UiTheme::Count)] = {
+    // 0: NIGHT DECK (Default — crisp obsidian + electric cyan + warm gold)
+    {
+        rgb32(10, 14, 22),   // bg
+        rgb32(15, 21, 34),   // header
+        rgb32(18, 25, 38),   // panel
+        rgb32(28, 38, 58),   // panel_hi
+        rgb32(13, 18, 28),   // inset
+        rgb32(52, 66, 94),   // border
+        rgb32(242, 246, 252),// text
+        rgb32(142, 158, 184),// dim
+        rgb32(48, 232, 124), // green
+        rgb32(255, 186, 42), // amber
+        rgb32(255, 78, 96),  // red
+        rgb32(236, 42, 78),  // crimson
+        rgb32(255, 214, 68), // gold
+        rgb32(20, 228, 255), // cyan
+        false
+    },
+    // 1: MPC CLASSIC (Akai charcoal + crimson + vintage amber + warm cream)
+    {
+        rgb32(19, 17, 17),   // bg
+        rgb32(30, 24, 24),   // header
+        rgb32(32, 28, 28),   // panel
+        rgb32(48, 40, 40),   // panel_hi
+        rgb32(22, 19, 19),   // inset
+        rgb32(84, 70, 68),   // border
+        rgb32(246, 240, 230),// text
+        rgb32(168, 154, 144),// dim
+        rgb32(86, 224, 128), // green
+        rgb32(255, 176, 36), // amber
+        rgb32(244, 68, 62),  // red
+        rgb32(232, 36, 48),  // crimson
+        rgb32(255, 206, 72), // gold
+        rgb32(255, 96, 72),  // cyan (primary Akai red-coral accent)
+        false
+    },
+    // 2: STUDIO DAY (High-contrast daylight alabaster + cobalt + emerald)
+    {
+        rgb32(234, 239, 246),// bg
+        rgb32(218, 226, 238),// header
+        rgb32(250, 252, 255),// panel
+        rgb32(226, 238, 252),// panel_hi
+        rgb32(222, 229, 240),// inset
+        rgb32(156, 172, 196),// border
+        rgb32(18, 24, 38),   // text
+        rgb32(84, 98, 122),  // dim
+        rgb32(12, 148, 82),  // green
+        rgb32(198, 108, 0),  // amber
+        rgb32(210, 32, 54),  // red
+        rgb32(196, 24, 58),  // crimson
+        rgb32(184, 118, 0),  // gold
+        rgb32(0, 116, 196),  // cyan (deep cobalt for daylight contrast)
+        true
+    },
+    // 3: VINTAGE LCD (Classic MPC3000 / SP backlit sage-green monochrome LCD)
+    {
+        rgb32(152, 176, 138),// bg
+        rgb32(130, 156, 116),// header
+        rgb32(142, 166, 128),// panel
+        rgb32(120, 146, 106),// panel_hi
+        rgb32(132, 158, 118),// inset
+        rgb32(46, 70, 40),   // border
+        rgb32(18, 34, 16),   // text
+        rgb32(48, 72, 42),   // dim
+        rgb32(16, 62, 24),   // green
+        rgb32(72, 54, 12),   // amber
+        rgb32(116, 22, 22),  // red
+        rgb32(104, 18, 26),  // crimson
+        rgb32(58, 52, 12),   // gold
+        rgb32(16, 48, 36),   // cyan (dark forest ink)
+        true
+    },
+    // 4: SYNTHWAVE (Deep ultraviolet + hot magenta + electric aqua)
+    {
+        rgb32(16, 9, 30),    // bg
+        rgb32(26, 14, 48),   // header
+        rgb32(28, 16, 52),   // panel
+        rgb32(46, 24, 82),   // panel_hi
+        rgb32(20, 11, 38),   // inset
+        rgb32(94, 54, 142),  // border
+        rgb32(248, 238, 255),// text
+        rgb32(168, 138, 206),// dim
+        rgb32(52, 245, 168), // green
+        rgb32(255, 180, 62), // amber
+        rgb32(255, 68, 126), // red
+        rgb32(244, 52, 156), // crimson
+        rgb32(255, 214, 78), // gold
+        rgb32(46, 232, 255), // cyan
+        false
+    },
+    // 5: HIGH CONTRAST (Pure OLED black + crisp white + vivid yellow/green)
+    {
+        rgb32(0, 0, 0),      // bg
+        rgb32(10, 12, 16),   // header
+        rgb32(14, 16, 22),   // panel
+        rgb32(28, 32, 44),   // panel_hi
+        rgb32(8, 10, 14),    // inset
+        rgb32(124, 134, 156),// border
+        rgb32(255, 255, 255),// text
+        rgb32(184, 194, 212),// dim
+        rgb32(0, 245, 120),  // green
+        rgb32(255, 210, 0),  // amber
+        rgb32(255, 58, 58),  // red
+        rgb32(255, 42, 85),  // crimson
+        rgb32(255, 232, 40), // gold
+        rgb32(255, 224, 0),  // cyan (vivid high-contrast yellow)
+        false
+    },
+};
+
+ThemePalette g_theme = kThemes[0];
+UiFont g_font = UiFont::ModernSans;
+
+#define kColBg      (g_theme.bg)
+#define kColHeader  (g_theme.header)
+#define kColPanel   (g_theme.panel)
+#define kColPanelHi (g_theme.panel_hi)
+#define kColInset   (g_theme.inset)
+#define kColBorder  (g_theme.border)
+#define kColText    (g_theme.text)
+#define kColDim     (g_theme.dim)
+#define kColGreen   (g_theme.green)
+#define kColAmber   (g_theme.amber)
+#define kColRed     (g_theme.red)
+#define kColCrimson (g_theme.crimson)
+#define kColGold    (g_theme.gold)
+#define kColCyan    (g_theme.cyan)
 
 // 4x4 Bayer ordered dither threshold matrix (0..15) for cyberpunk lotus bloom
 constexpr uint8_t kBayer4x4[16] = {
@@ -92,12 +226,44 @@ public:
     void draw_char(int x, int y, char c, uint32_t col, int scale = 1) {
         if (c < 32 || c > 126) c = '?';
         const uint8_t* glyph = kFont5x7[c - 32];
+        if (g_font == UiFont::RetroPixel && !g_theme.is_light && scale == 1) {
+            uint32_t shad = rgb32(4, 6, 10);
+            for (int gx = 0; gx < 5; ++gx) {
+                uint8_t bits = glyph[gx];
+                for (int gy = 0; gy < 7; ++gy) {
+                    if (bits & (1u << gy)) put_pixel(x + gx + 1, y + gy + 1, shad);
+                }
+            }
+        }
         for (int gx = 0; gx < 5; ++gx) {
             uint8_t bits = glyph[gx];
             for (int gy = 0; gy < 7; ++gy) {
                 if (bits & (1u << gy)) {
-                    if (scale == 1) put_pixel(x + gx, y + gy, col);
-                    else fill_rect(x + gx * scale, y + gy * scale, scale, scale, col);
+                    if (scale == 1) {
+                        put_pixel(x + gx, y + gy, col);
+                        if (g_font == UiFont::BoldDisplay) {
+                            // Thicken horizontal strokes cleanly inside the 6px cell
+                            put_pixel(x + gx + 1, y + gy, col);
+                        }
+                    } else {
+                        fill_rect(x + gx * scale, y + gy * scale, scale, scale, col);
+                        if (g_font == UiFont::BoldDisplay) {
+                            fill_rect(x + gx * scale + 1, y + gy * scale, scale, scale, col);
+                        }
+                    }
+                } else if (g_font == UiFont::ModernSans && scale == 1) {
+                    // Subtle inside-corner smoothing for sleek modern sans feel at 320x240
+                    bool l = (gx > 0) && ((glyph[gx - 1] & (1u << gy)) != 0);
+                    bool r = (gx < 4) && ((glyph[gx + 1] & (1u << gy)) != 0);
+                    bool u = (gy > 0) && ((bits & (1u << (gy - 1))) != 0);
+                    bool d = (gy < 6) && ((bits & (1u << (gy + 1))) != 0);
+                    if ((l && u && !(r && d)) || (r && u && !(l && d)) ||
+                        (l && d && !(r && u)) || (r && d && !(l && u))) {
+                        int px = x + gx, py = y + gy;
+                        if (px >= 0 && px < kScreenW && py >= 0 && py < kScreenH) {
+                            fb_[py * kScreenW + px] = blend_pixel(fb_[py * kScreenW + px], col, 74);
+                        }
+                    }
                 }
             }
         }
@@ -153,7 +319,7 @@ public:
     }
 
     void draw_softkeys(const char* b1, const char* b2, const char* b3) {
-        fill_rect(0, 224, kScreenW, 16, rgb32(14, 19, 30));
+        fill_rect(0, 224, kScreenW, 16, kColHeader);
         fill_rect(0, 224, kScreenW, 1, kColBorder);
         int seg = kScreenW / 3;
         draw_text_center(seg / 2, 229, b1, kColText, 1);
@@ -299,7 +465,7 @@ void draw_boot_screen(Canvas& c, const Engine& e) {
 
 void draw_mode_select(Canvas& c, const Engine& e) {
     // Top bar (y=0..21)
-    c.fill_rect(0, 0, kScreenW, 22, rgb32(14, 18, 28));
+    c.fill_rect(0, 0, kScreenW, 22, kColHeader);
     c.fill_rect(0, 21, kScreenW, 1, kColCrimson);
     c.draw_text(8, 7, "MPC QUEST OS", kColCrimson, 1);
     c.draw_text(92, 7, "CHOOSE MODE", kColText, 1);
@@ -330,35 +496,38 @@ void draw_mode_select(Canvas& c, const Engine& e) {
         int w = 149;
         int h = 56;
         bool active = (i == sel);
+        uint32_t accent = g_theme.is_light ? scale_col(cards[i].col, 0.58f) : cards[i].col;
 
-        c.fill_rect(x, y, w, h, active ? scale_col(cards[i].col, 0.22f) : kColPanel);
-        c.draw_rect(x, y, w, h, active ? cards[i].col : kColBorder);
+        uint32_t card_bg = active ? (g_theme.is_light ? kColPanelHi : scale_col(cards[i].col, 0.22f)) : kColPanel;
+        c.fill_rect(x, y, w, h, card_bg);
+        c.draw_rect(x, y, w, h, active ? accent : kColBorder);
         if (active) {
+            c.fill_rect(x, y, 3, h, accent);
             float pulse = 0.65f + 0.35f * sinf_mq(e.time_sec() * 7.0f);
-            c.draw_rect(x - 1, y - 1, w + 2, h + 2, scale_col(rgb32(255, 255, 255), pulse));
+            c.draw_rect(x - 1, y - 1, w + 2, h + 2, scale_col(g_theme.is_light ? accent : rgb32(255, 255, 255), pulse));
         }
 
         // Pad badge pill + Title on top row
-        c.fill_rect(x + 5, y + 5, 18, 11, scale_col(cards[i].col, 0.35f));
-        c.draw_rect(x + 5, y + 5, 18, 11, cards[i].col);
-        c.draw_text_center(x + 14, y + 7, cards[i].pad, rgb32(255, 255, 255), 1);
+        c.fill_rect(x + 6, y + 5, 18, 11, g_theme.is_light ? accent : scale_col(cards[i].col, 0.35f));
+        c.draw_rect(x + 6, y + 5, 18, 11, accent);
+        c.draw_text_center(x + 15, y + 7, cards[i].pad, rgb32(255, 255, 255), 1);
 
-        c.draw_text(x + 26, y + 7, cards[i].title, cards[i].col, 1, 20);
+        c.draw_text(x + 27, y + 7, cards[i].title, accent, 1, 19);
         c.draw_text(x + 6, y + 24, cards[i].line1, kColText, 1, 23);
         c.draw_text(x + 6, y + 38, cards[i].line2, kColDim, 1, 23);
     }
 
-    c.draw_text_center(160, 211, "PADS 1-6 OR WHEEL | POWER/SHIFT+STOP: MENU", kColDim, 1);
+    c.draw_text_center(160, 211, "PADS 1-6: MODE | SHIFT+P16: SETTINGS | POWER", kColDim, 1);
 
     char b2lbl[20] = "B2:";
     str_append(b2lbl, sizeof(b2lbl), e.layout() == PadLayout::Mirrored ? "MIRROR" : "STD MAP");
-    c.draw_softkeys("B1:HELP", b2lbl, "B3:ENTER");
+    c.draw_softkeys("B1:SETTINGS", b2lbl, "B3:ENTER");
 }
 
 void draw_campaign_map(Canvas& c, const Engine& e) {
     const Cartridge& cart = e.cartridge();
 
-    c.fill_rect(0, 0, kScreenW, 20, rgb32(14, 20, 32));
+    c.fill_rect(0, 0, kScreenW, 20, kColHeader);
     c.fill_rect(0, 19, kScreenW, 1, kColBorder);
     c.draw_text(6, 6, hub_title(e.active_hub()), kColCyan, 1);
     c.draw_text_right(314, 6, e.layout_name(), kColAmber, 1);
@@ -478,7 +647,7 @@ void draw_campaign_map(Canvas& c, const Engine& e) {
             c.draw_text_wrapped(rx + 6, 107, 22, 2, "Clear prev lesson to unlock!", kColDim);
         }
 
-        c.fill_rect(rx + 6, 130, rw - 12, 66, rgb32(13, 18, 28));
+        c.fill_rect(rx + 6, 130, rw - 12, 66, kColInset);
         c.draw_rect(rx + 6, 130, rw - 12, 66, kColBorder);
         c.draw_text(rx + 8, 133, "TIP:", kColAmber, 1);
         c.draw_text_wrapped(rx + 8, 144, 21, 5, l.tip, kColText);
@@ -490,7 +659,7 @@ void draw_campaign_map(Canvas& c, const Engine& e) {
 }
 
 void draw_posture_lab(Canvas& c, const Engine& e) {
-    c.fill_rect(0, 0, kScreenW, 20, rgb32(14, 20, 32));
+    c.fill_rect(0, 0, kScreenW, 20, kColHeader);
     c.fill_rect(0, 19, kScreenW, 1, kColBorder);
     c.draw_text(6, 6, "POSTURE & LAYOUT LAB", kColCyan, 1);
     c.draw_text_right(314, 6, e.layout_name(), kColAmber, 1);
@@ -596,7 +765,7 @@ void draw_lesson_intro(Canvas& c, const Engine& e) {
         mask = e.lesson_physical_mask(l);
     }
 
-    c.fill_rect(0, 0, kScreenW, 22, rgb32(14, 20, 32));
+    c.fill_rect(0, 0, kScreenW, 22, kColHeader);
     c.fill_rect(0, 21, kScreenW, 1, kColBorder);
     c.draw_text(8, 7, l.title, kColCyan, 1, 30);
     char bpmbuf[24];
@@ -642,12 +811,12 @@ void draw_lesson_intro(Canvas& c, const Engine& e) {
     if (l.mode == LessonMode::LayerBuilder) {
         c.draw_text(rx + 6, 46, "BEAT BUILDER CONFIG:", kColAmber, 1);
         bool st = e.builder_strict_default();
-        c.fill_rect(rx + 6, 60, rw - 12, 36, st ? scale_col(kColCyan, 0.22f) : rgb32(14, 18, 28));
+        c.fill_rect(rx + 6, 60, rw - 12, 36, st ? (g_theme.is_light ? kColPanelHi : scale_col(kColCyan, 0.22f)) : kColInset);
         c.draw_rect(rx + 6, 60, rw - 12, 36, st ? kColCyan : kColBorder);
         c.draw_text(rx + 10, 64, "STRICT (RECIPE)", st ? kColCyan : kColDim, 1);
         c.draw_text_wrapped(rx + 10, 76, 20, 2, "Fill dotted beats. 1-step snap helps!", kColText);
 
-        c.fill_rect(rx + 6, 102, rw - 12, 36, !st ? scale_col(kColGreen, 0.22f) : rgb32(14, 18, 28));
+        c.fill_rect(rx + 6, 102, rw - 12, 36, !st ? (g_theme.is_light ? kColPanelHi : scale_col(kColGreen, 0.22f)) : kColInset);
         c.draw_rect(rx + 6, 102, rw - 12, 36, !st ? kColGreen : kColBorder);
         c.draw_text(rx + 10, 106, "FREE (OPEN JAM)", !st ? kColGreen : kColDim, 1);
         c.draw_text_wrapped(rx + 10, 118, 20, 2, "Record any beat freely + Mute Jam!", kColText);
@@ -670,17 +839,17 @@ void draw_lesson_intro(Canvas& c, const Engine& e) {
         uint8_t dstg = e.dojo().stage;
         c.draw_text(rx + 6, 46, "DOJO PACE (B2 CYCLE):", kColAmber, 1);
 
-        c.fill_rect(rx + 6, 59, rw - 12, 30, dstg == 0 ? scale_col(kColCyan, 0.24f) : rgb32(14, 18, 28));
+        c.fill_rect(rx + 6, 59, rw - 12, 30, dstg == 0 ? (g_theme.is_light ? kColPanelHi : scale_col(kColCyan, 0.24f)) : kColInset);
         c.draw_rect(rx + 6, 59, rw - 12, 30, dstg == 0 ? kColCyan : kColBorder);
         c.draw_text(rx + 10, 62, "1. STUDIO PACE", dstg == 0 ? kColCyan : kColDim, 1);
         c.draw_text(rx + 10, 74, "Combo shown, untimed", kColText, 1);
 
-        c.fill_rect(rx + 6, 93, rw - 12, 30, dstg == 1 ? scale_col(kColAmber, 0.24f) : rgb32(14, 18, 28));
+        c.fill_rect(rx + 6, 93, rw - 12, 30, dstg == 1 ? (g_theme.is_light ? kColPanelHi : scale_col(kColAmber, 0.24f)) : kColInset);
         c.draw_rect(rx + 6, 93, rw - 12, 30, dstg == 1 ? kColAmber : kColBorder);
         c.draw_text(rx + 10, 96, "2. GUIDED REFLEX", dstg == 1 ? kColAmber : kColDim, 1);
         c.draw_text(rx + 10, 108, "Timed + B2 Hint", kColText, 1);
 
-        c.fill_rect(rx + 6, 127, rw - 12, 30, dstg == 2 ? scale_col(kColCrimson, 0.24f) : rgb32(14, 18, 28));
+        c.fill_rect(rx + 6, 127, rw - 12, 30, dstg == 2 ? (g_theme.is_light ? kColPanelHi : scale_col(kColCrimson, 0.24f)) : kColInset);
         c.draw_rect(rx + 6, 127, rw - 12, 30, dstg == 2 ? kColCrimson : kColBorder);
         c.draw_text(rx + 10, 130, "3. BLITZ DRILL", dstg == 2 ? kColCrimson : kColDim, 1);
         c.draw_text(rx + 10, 142, "3 hearts, fast pace!", kColText, 1);
@@ -701,12 +870,12 @@ void draw_lesson_intro(Canvas& c, const Engine& e) {
         bool blind = e.knob_blind_default();
         c.draw_text(rx + 6, 46, "KNOB & FX LAB MODE:", kColAmber, 1);
 
-        c.fill_rect(rx + 6, 60, rw - 12, 34, !blind ? scale_col(kColCyan, 0.22f) : rgb32(14, 18, 28));
+        c.fill_rect(rx + 6, 60, rw - 12, 34, !blind ? (g_theme.is_light ? kColPanelHi : scale_col(kColCyan, 0.22f)) : kColInset);
         c.draw_rect(rx + 6, 60, rw - 12, 34, !blind ? kColCyan : kColBorder);
         c.draw_text(rx + 10, 64, "GUIDED (MAX A)", !blind ? kColCyan : kColDim, 1);
         c.draw_text(rx + 10, 77, "Visual gold target", kColText, 1);
 
-        c.fill_rect(rx + 6, 98, rw - 12, 34, blind ? scale_col(kColGold, 0.22f) : rgb32(14, 18, 28));
+        c.fill_rect(rx + 6, 98, rw - 12, 34, blind ? (g_theme.is_light ? kColPanelHi : scale_col(kColGold, 0.22f)) : kColInset);
         c.draw_rect(rx + 6, 98, rw - 12, 34, blind ? kColGold : kColBorder);
         c.draw_text(rx + 10, 102, "BLIND EAR (MAX S)", blind ? kColGold : kColDim, 1);
         c.draw_text(rx + 10, 115, "Match FX by ear!", kColText, 1);
@@ -826,7 +995,7 @@ void draw_highway(Canvas& c, const Engine& e) {
     const LessonDef& l = e.cartridge().lessons[e.selected_lesson()];
     const RunStats& st = e.stats();
 
-    c.fill_rect(0, 0, kScreenW, 18, rgb32(14, 19, 30));
+    c.fill_rect(0, 0, kScreenW, 18, kColHeader);
     c.draw_text(6, 5, l.title, kColText, 1, 24);
     if (e.is_watch_mode()) {
         c.fill_rect(182, 3, 58, 12, scale_col(kColAmber, 0.35f));
@@ -960,7 +1129,7 @@ void draw_ear_detective(Canvas& c, const Engine& e) {
     const RunStats& st = e.stats();
     const EarState& ear = e.ear();
 
-    c.fill_rect(0, 0, kScreenW, 18, rgb32(14, 19, 30));
+    c.fill_rect(0, 0, kScreenW, 18, kColHeader);
     c.draw_text(6, 5, l.title, kColCyan, 1, 22);
     c.draw_text_right(240, 5, "EAR DETECTIVE", kColAmber, 1);
 
@@ -1084,7 +1253,7 @@ void draw_layer_builder(Canvas& c, const Engine& e) {
     const LessonDef& l = e.cartridge().lessons[e.selected_lesson()];
     const LayerSeqState& seq = e.seq();
 
-    c.fill_rect(0, 0, kScreenW, 18, rgb32(14, 19, 30));
+    c.fill_rect(0, 0, kScreenW, 18, kColHeader);
     c.draw_text(6, 5, l.title, kColCyan, 1, 34);
     if (seq.phase == BuilderPhase::MuteJam) {
         c.draw_text_right(312, 5, "LIVE MUTE JAM!", kColGreen, 1);
@@ -1121,8 +1290,8 @@ void draw_layer_builder(Canvas& c, const Engine& e) {
         bool muted = seq.layer_muted[ly];
         uint32_t rcol = to_col(Engine::builder_layer_color(l.sample_first, ly));
 
-        c.fill_rect(6, ry, 308, 30, active ? rgb32(22, 30, 46) : kColPanel);
-        c.draw_rect(6, ry, 308, 30, active ? rcol : (muted ? rgb32(46, 30, 36) : kColBorder));
+        c.fill_rect(6, ry, 308, 30, active ? kColPanelHi : kColPanel);
+        c.draw_rect(6, ry, 308, 30, active ? rcol : (muted ? kColRed : kColBorder));
         c.draw_text(10, ry + 5, Engine::builder_layer_name(l.sample_first, ly),
                     muted ? kColRed : (active ? rcol : kColDim), 1, 10);
 
@@ -1144,12 +1313,12 @@ void draw_layer_builder(Canvas& c, const Engine& e) {
             bool is_target = (seq.target_mask[ly][s] != 0);
             bool is_head = (s == cur_step);
 
-            uint32_t bg = (s % 4 == 0) ? rgb32(30, 38, 54) : rgb32(18, 23, 34);
+            uint32_t bg = (s % 4 == 0) ? kColHeader : kColInset;
             if (is_head) bg = scale_col(kColCyan, 0.45f);
             c.fill_rect(sx, ry + 5, 5, 20, bg);
 
             if (has_note) {
-                uint32_t nc = muted ? scale_col(rcol, 0.25f) : (is_head ? rgb32(255, 255, 255) : rcol);
+                uint32_t nc = muted ? scale_col(rcol, 0.30f) : (is_head ? kColText : rcol);
                 c.fill_rect(sx, ry + 5, 5, 20, nc);
                 // Mark off-recipe or wrong-chord hits in Strict mode with tiny bottom red dot
                 if (seq.strict_mode && (!is_target || (seq.steps[ly][s] & seq.target_mask[ly][s]) == 0)) {
@@ -1157,15 +1326,15 @@ void draw_layer_builder(Canvas& c, const Engine& e) {
                 }
             } else if (is_target) {
                 // Hollow dotted target pin so user sees classic recipe spots clearly!
-                uint32_t tc = active ? rgb32(220, 232, 250) : scale_col(rcol, 0.45f);
+                uint32_t tc = active ? kColText : scale_col(rcol, 0.55f);
                 c.draw_rect(sx, ry + 5, 5, 20, tc);
                 c.fill_rect(sx + 2, ry + 13, 1, 4, tc);
             }
 
             if (active && seq.edit_cursor >= 0 && seq.edit_cursor < kSeqSteps && s == seq.edit_cursor) {
-                // Crisp bright white/gold cursor frame above & around Data Wheel selected step
+                // Crisp bright cursor frame above & around Data Wheel selected step
                 c.fill_rect(sx, ry + 1, 5, 2, kColGold);
-                c.draw_rect(sx - 1, ry + 3, 7, 24, rgb32(255, 255, 255));
+                c.draw_rect(sx - 1, ry + 3, 7, 24, kColText);
                 c.fill_rect(sx, ry + 27, 5, 2, kColGold);
             }
         }
@@ -1199,7 +1368,7 @@ void draw_shortcut_dojo(Canvas& c, const Engine& e) {
     const DojoState& dojo = e.dojo();
     const RunStats& st = e.stats();
 
-    c.fill_rect(0, 0, kScreenW, 20, rgb32(14, 19, 30));
+    c.fill_rect(0, 0, kScreenW, 20, kColHeader);
     c.fill_rect(0, 19, kScreenW, 1, kColBorder);
     c.draw_text(6, 6, l.title, kColCyan, 1, 24);
 
@@ -1253,9 +1422,9 @@ void draw_shortcut_dojo(Canvas& c, const Engine& e) {
     // Scenario problem prompt
     size_t slen = str_len(step.scenario);
     if (slen <= 22) {
-        c.draw_text_center(160, 56, step.scenario, rgb32(255, 255, 255), 2);
+        c.draw_text_center(160, 56, step.scenario, kColText, 2);
     } else {
-        c.draw_text_wrapped(22, 54, 44, 2, step.scenario, rgb32(255, 255, 255));
+        c.draw_text_wrapped(22, 54, 44, 2, step.scenario, kColText);
     }
 
     // Combo reveal box (Stage 0 or hint/lifeline/payoff)
@@ -1264,7 +1433,7 @@ void draw_shortcut_dojo(Canvas& c, const Engine& e) {
                             str_contains_ci(dojo.feedback_msg, step.hint)));
     bool revealed = (dojo.stage == 0) || dojo.payoff_active || hint_triggered;
 
-    c.fill_rect(26, 84, 268, 44, revealed ? rgb32(18, 28, 42) : rgb32(14, 18, 28));
+    c.fill_rect(26, 84, 268, 44, revealed ? kColPanelHi : kColInset);
     c.draw_rect(26, 84, 268, 44, dojo.payoff_active ? kColGreen : (revealed ? kColGold : kColBorder));
     if (revealed) {
         c.draw_text_center(160, 88, dojo.payoff_active ? "EXECUTED:" : "COMBO:",
@@ -1391,7 +1560,7 @@ void draw_knob_lab(Canvas& c, const Engine& e) {
     const LessonDef& l = cart.lessons[e.selected_lesson()];
     const KnobLabState& klab = e.knob_lab();
 
-    c.fill_rect(0, 0, kScreenW, 20, rgb32(14, 19, 30));
+    c.fill_rect(0, 0, kScreenW, 20, kColHeader);
     c.fill_rect(0, 19, kScreenW, 1, kColBorder);
     c.draw_text(6, 6, l.title, kColCyan, 1, 22);
 
@@ -1478,7 +1647,7 @@ void draw_knob_lab(Canvas& c, const Engine& e) {
 
         // Meter bar (x=14..264, w=250) + percentage (274..304)
         const int bx = 14, by = y + 17, bw = 250, bh = 10;
-        c.fill_rect(bx, by, bw, bh, rgb32(16, 21, 32));
+        c.fill_rect(bx, by, bw, bh, kColInset);
         c.draw_rect(bx, by, bw, bh, kColBorder);
 
         int fill_w = static_cast<int>(static_cast<float>(bw - 4) * val);
@@ -1518,7 +1687,7 @@ void draw_knob_lab(Canvas& c, const Engine& e) {
         float pan_tgt = (kt.fx == KnobFxParam::Pan) ? kt.target : kt.target2;
         c.draw_text(10, 166, "L", kColCyan, 1);
         c.draw_text(304, 166, "R", kColAmber, 1);
-        c.fill_rect(22, 166, 276, 8, rgb32(16, 21, 32));
+        c.fill_rect(22, 166, 276, 8, kColInset);
         c.draw_rect(22, 166, 276, 8, kColBorder);
         int cx = 160;
         int px = 24 + static_cast<int>(272.0f * pv);
@@ -1539,7 +1708,7 @@ void draw_knob_lab(Canvas& c, const Engine& e) {
     c.fill_rect(8, 178, 304, 10, kColPanel);
     c.draw_rect(8, 178, 304, 10, lock_frac > 0.05f ? kColGreen : kColBorder);
     c.draw_text(12, 180, "LOCK:", lock_frac > 0.05f ? kColGreen : kColDim, 1);
-    c.fill_rect(48, 180, 224, 6, rgb32(16, 21, 32));
+    c.fill_rect(48, 180, 224, 6, kColInset);
     int lw = static_cast<int>(224.0f * lock_frac);
     if (lw > 0) c.fill_rect(48, 180, lw, 6, kColGreen);
     char lpct[8];
@@ -1568,7 +1737,7 @@ void draw_results(Canvas& c, const Engine& e) {
     Rank r = e.current_run_rank();
     uint8_t acc = e.current_run_accuracy();
 
-    c.fill_rect(0, 0, kScreenW, 24, rgb32(14, 20, 32));
+    c.fill_rect(0, 0, kScreenW, 24, kColHeader);
     c.fill_rect(0, 23, kScreenW, 1, kColBorder);
     c.draw_text_center(160, 8, l.title, kColCyan, 1);
 
@@ -1622,7 +1791,7 @@ void draw_results(Canvas& c, const Engine& e) {
 }
 
 void draw_help(Canvas& c, const Engine& e) {
-    c.fill_rect(0, 0, kScreenW, 22, rgb32(14, 20, 32));
+    c.fill_rect(0, 0, kScreenW, 22, kColHeader);
     c.fill_rect(0, 21, kScreenW, 1, kColBorder);
     c.draw_text_center(160, 7, "MPC QUEST v0.4 GUIDE", kColCyan, 1);
 
@@ -1647,38 +1816,152 @@ void draw_help(Canvas& c, const Engine& e) {
     c.draw_text(12, 132, "K1 KNOB     : GHOST GUIDE (0% OFF DEFAULT)", kColCyan, 1);
     c.draw_text(12, 146, "K2 KNOB     : BACKING RHODES & BASS VOL", kColGreen, 1);
     c.draw_text(12, 160, "K3 KNOB     : LIVE MASTER FILTER CUTOFF", kColAmber, 1);
-    c.draw_text(12, 174, "PAD BANK/B2 : SWITCH STANDARD / MIRRORED", kColText, 1);
-    c.draw_text(12, 192, "POWER / SHIFT+STOP: SYSTEM & POWER MENU", kColRed, 1);
+    c.draw_text(12, 174, "SHIFT + P16 : SETTINGS (THEMES & FONTS)", kColCyan, 1);
+    c.draw_text(12, 192, "POWER / SHIFT+STOP: POWER & MPC APP MENU", kColRed, 1);
 
     c.draw_softkeys("B1:CLOSE", "B2:LAYOUT", "B3:CLOSE");
 }
 
-void draw_power_menu(Canvas& c) {
-    c.fill_rect(0, 0, kScreenW, 24, rgb32(28, 16, 22));
-    c.fill_rect(0, 23, kScreenW, 1, kColRed);
-    c.draw_text_center(160, 8, "SYSTEM & POWER MENU", kColRed, 1);
+void draw_settings(Canvas& c, const Engine& e) {
+    c.fill_rect(0, 0, kScreenW, 22, kColHeader);
+    c.fill_rect(0, 21, kScreenW, 1, kColCyan);
+    c.draw_text(8, 7, "SETTINGS & SYSTEM", kColCyan, 1);
+    c.fill_rect(248, 4, 64, 13, kColPanelHi);
+    c.draw_rect(248, 4, 64, 13, kColBorder);
+    c.draw_text_center(280, 7, "SHIFT+P16", kColAmber, 1);
 
-    c.fill_rect(20, 42, 280, 152, kColPanel);
-    c.draw_rect(20, 42, 280, 152, kColBorder);
+    const char* labels[8] = {
+        "COLOR THEME",
+        "FONT STYLE",
+        "PAD LAYOUT",
+        "BEAT BUILDER",
+        "KNOB LAB MODE",
+        "CONTROLS GUIDE",
+        "POWER / MPC APP",
+        "RESET PROGRESS",
+    };
 
-    c.draw_text_center(160, 56, "CHOOSE AN ACTION:", kColText, 1);
-    c.draw_text(38, 80,  "B1 : EXIT TO MP SELECTOR / STOCK OS", kColCyan, 1);
-    c.draw_text(38, 102, "B2 : REBOOT MPC SAMPLE", kColAmber, 1);
-    c.draw_text(38, 124, "B3 : SHUT DOWN (POWER OFF)", kColRed, 1);
-    c.draw_text_center(160, 150, "OPENED BY POWER / SHIFT+STOP", kColDim, 1);
-    c.draw_text_center(160, 170, "PRESS STOP OR ANY PAD TO CANCEL", kColDim, 1);
+    char vals[8][24];
+    str_copy(vals[0], sizeof(vals[0]), e.theme_name());
+    str_copy(vals[1], sizeof(vals[1]), e.font_name());
+    str_copy(vals[2], sizeof(vals[2]), e.layout_name());
+    str_copy(vals[3], sizeof(vals[3]), e.builder_strict_default() ? "STRICT RECIPE" : "FREE JAM");
+    str_copy(vals[4], sizeof(vals[4]), e.knob_blind_default() ? "BLIND EAR (S)" : "GUIDED (A)");
+    str_copy(vals[5], sizeof(vals[5]), "OPEN >");
+    str_copy(vals[6], sizeof(vals[6]), "OPEN >");
+    str_copy(vals[7], sizeof(vals[7]), e.settings_reset_confirm() ? "CONFIRM WIPE!" : "CLEAR SAVE");
 
-    c.draw_softkeys("B1:EXIT", "B2:REBOOT", "B3:POWER OFF");
+    int cur = e.settings_cursor();
+    for (int i = 0; i < 8; ++i) {
+        int y = 26 + i * 24;
+        bool active = (i == cur);
+        bool danger = (i == 7);
+        uint32_t accent = danger ? kColRed : (i == 6 ? kColAmber : kColCyan);
+
+        c.fill_rect(8, y, 304, 21, active ? kColPanelHi : kColPanel);
+        c.draw_rect(8, y, 304, 21, active ? accent : kColBorder);
+        if (active) {
+            c.fill_rect(8, y, 3, 21, accent);
+        }
+
+        c.draw_text(16, y + 7, labels[i], active ? kColText : kColDim, 1);
+
+        // Live 5-swatch palette preview on COLOR THEME row
+        if (i == 0) {
+            const ThemePalette& tp = kThemes[static_cast<int>(e.theme())];
+            uint32_t sw[5] = {tp.bg, tp.panel_hi, tp.cyan, tp.amber, tp.green};
+            for (int s = 0; s < 5; ++s) {
+                int sx = 128 + s * 11;
+                c.fill_rect(sx, y + 6, 8, 9, sw[s]);
+                c.draw_rect(sx, y + 6, 8, 9, kColBorder);
+            }
+        }
+
+        uint32_t vcol = danger ? (e.settings_reset_confirm() ? kColRed : kColDim)
+                               : (active ? accent : kColText);
+        if (active && (i <= 4)) {
+            char pill[28] = "< ";
+            str_append(pill, sizeof(pill), vals[i]);
+            str_append(pill, sizeof(pill), " >");
+            c.draw_text_right(304, y + 7, pill, vcol, 1);
+        } else {
+            c.draw_text_right(304, y + 7, vals[i], vcol, 1);
+        }
+    }
+
+    const char* b3 = (cur == 7 && e.settings_reset_confirm())
+        ? "B3:WIPE NOW!"
+        : ((cur == 5 || cur == 6) ? "B3:OPEN" : "B3:CHANGE");
+    c.draw_softkeys("B1:CLOSE", "B2:POWER MENU", b3);
 }
 
-} // namespace
+void draw_power_menu(Canvas& c, const Engine& e) {
+    // Dimmed modal scrim over the previous screen
+    c.blend_rect(0, 0, kScreenW, kScreenH, rgb32(4, 6, 12), 185);
 
-void render_engine_frame(const Engine& engine, uint32_t* fb_xrgb8888) {
-    if (!fb_xrgb8888) return;
-    Canvas c(fb_xrgb8888);
-    c.clear(kColBg);
+    const int mx = 22, my = 20, mw = 276, mh = 194;
+    c.fill_rect(mx, my, mw, mh, kColPanel);
+    c.draw_rect(mx, my, mw, mh, e.power_confirm() ? kColRed : kColCyan);
+    c.fill_rect(mx, my, mw, 3, e.power_confirm() ? kColRed : kColCyan);
 
-    switch (engine.screen()) {
+    // Header band inside modal
+    c.fill_rect(mx + 1, my + 3, mw - 2, 22, kColHeader);
+    c.fill_rect(mx + 1, my + 25, mw - 2, 1, kColBorder);
+
+    if (e.power_confirm()) {
+        bool is_off = (e.power_cursor() == 4);
+        c.draw_text_center(160, my + 10, is_off ? "CONFIRM POWER OFF" : "CONFIRM REBOOT", kColRed, 1);
+
+        c.fill_rect(mx + 14, my + 40, mw - 28, 72, kColInset);
+        c.draw_rect(mx + 14, my + 40, mw - 28, 72, kColRed);
+        c.draw_text_center(160, my + 52, is_off ? "SHUT DOWN MPC SAMPLE?" : "REBOOT MPC SAMPLE?", kColText, 1);
+        c.draw_text_center(160, my + 70, "Progress, theme & font will", kColDim, 1);
+        c.draw_text_center(160, my + 84, "be saved safely before exit.", kColDim, 1);
+
+        c.draw_text_center(160, my + 132, "B3 / WHEEL PUSH : CONFIRM", kColRed, 1);
+        c.draw_text_center(160, my + 150, "B1 / STOP / POWER : CANCEL", kColCyan, 1);
+
+        c.draw_softkeys("B1:CANCEL", "B2:---", is_off ? "B3:YES, OFF" : "B3:YES, REBOOT");
+        return;
+    }
+
+    c.draw_text(mx + 10, my + 10, "POWER & SYSTEM", kColText, 1);
+    c.draw_text_right(mx + mw - 10, my + 10, "WHEEL + B3", kColDim, 1);
+
+    struct PowerItem {
+        const char* title;
+        const char* desc;
+        uint32_t col;
+    };
+    const PowerItem items[5] = {
+        {"STAY IN MPC QUEST",   "Resume",     kColGreen},
+        {"LAUNCH MPC APP",      "No reboot!", kColCyan},
+        {"EXIT TO MP SELECTOR", "Launcher",   kColText},
+        {"REBOOT MPC SAMPLE",   "Confirm",    kColAmber},
+        {"POWER OFF MPC",       "Confirm",    kColRed},
+    };
+
+    int cur = e.power_cursor();
+    for (int i = 0; i < 5; ++i) {
+        int ry = my + 34 + i * 28;
+        bool active = (i == cur);
+        c.fill_rect(mx + 10, ry, mw - 20, 24, active ? kColPanelHi : kColInset);
+        c.draw_rect(mx + 10, ry, mw - 20, 24, active ? items[i].col : kColBorder);
+        if (active) {
+            c.fill_rect(mx + 10, ry, 3, 24, items[i].col);
+        }
+        c.draw_text(mx + 18, ry + 8, items[i].title, active ? items[i].col : kColText, 1);
+        c.draw_text_right(mx + mw - 18, ry + 8, items[i].desc, active ? kColText : kColDim, 1);
+    }
+
+    c.draw_text_center(160, my + 178, "POWER / STOP: CANCEL  |  SHIFT+P16: SETTINGS", kColDim, 1);
+
+    const char* b3 = (cur == 1) ? "B3:MPC APP" : ((cur == 0) ? "B3:STAY" : "B3:SELECT");
+    c.draw_softkeys("B1:STAY", "B2:POWER OFF", b3);
+}
+
+void draw_screen_by_id(Canvas& c, const Engine& engine, Screen scr) {
+    switch (scr) {
         case Screen::Boot:
             draw_boot_screen(c, engine);
             break;
@@ -1703,7 +1986,7 @@ void render_engine_frame(const Engine& engine, uint32_t* fb_xrgb8888) {
             else draw_highway(c, engine);
 
             if (engine.is_paused()) {
-                c.blend_rect(28, 86, 264, 62, rgb32(8, 12, 20), 220);
+                c.blend_rect(28, 86, 264, 62, kColBg, 225);
                 c.draw_rect(28, 86, 264, 62, kColAmber);
                 c.draw_rect(30, 88, 260, 58, kColBorder);
                 c.draw_text_center(160, 98, "PAUSED", kColAmber, 2);
@@ -1717,9 +2000,33 @@ void render_engine_frame(const Engine& engine, uint32_t* fb_xrgb8888) {
         case Screen::HelpOverlay:
             draw_help(c, engine);
             break;
-        case Screen::PowerMenu:
-            draw_power_menu(c);
+        case Screen::Settings:
+            draw_settings(c, engine);
             break;
+        case Screen::PowerMenu:
+            draw_mode_select(c, engine);
+            break;
+    }
+}
+
+} // namespace
+
+void render_engine_frame(const Engine& engine, uint32_t* fb_xrgb8888) {
+    if (!fb_xrgb8888) return;
+    int tidx = clampi(static_cast<int>(engine.theme()), 0, static_cast<int>(UiTheme::Count) - 1);
+    g_theme = kThemes[tidx];
+    g_font = engine.font();
+
+    Canvas c(fb_xrgb8888);
+    c.clear(kColBg);
+
+    if (engine.screen() == Screen::PowerMenu) {
+        Screen bg_scr = engine.prev_screen();
+        if (bg_scr == Screen::PowerMenu || bg_scr == Screen::Boot) bg_scr = Screen::ModeSelect;
+        draw_screen_by_id(c, engine, bg_scr);
+        draw_power_menu(c, engine);
+    } else {
+        draw_screen_by_id(c, engine, engine.screen());
     }
 
     // Stateless cyberpunk slice-tear transition overlay (2-3 frames, zero input block!)

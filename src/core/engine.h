@@ -26,6 +26,11 @@ public:
     void on_encoder(int delta);
     void toggle_layout();
     void set_layout(PadLayout layout);
+    void set_theme(UiTheme theme);
+    void set_font(UiFont font);
+    void cycle_theme(int delta);
+    void cycle_font(int delta);
+    void reset_progress();
 
     void tick(float dt);
     void render_frame(uint32_t* fb_xrgb8888);
@@ -46,9 +51,20 @@ public:
     void get_button_leds(uint8_t out_btn[static_cast<int>(Button::Count)]) const;
 
     Screen screen() const { return screen_; }
+    Screen prev_screen() const { return prev_screen_; }
     ChallengeHub active_hub() const { return active_hub_; }
     PadLayout layout() const { return layout_; }
     const char* layout_name() const { return layout_ == PadLayout::Mirrored ? "MIRRORED" : "STANDARD"; }
+    UiTheme theme() const { return theme_; }
+    UiFont font() const { return font_; }
+    static const char* theme_name(UiTheme t);
+    static const char* font_name(UiFont f);
+    const char* theme_name() const { return theme_name(theme_); }
+    const char* font_name() const { return font_name(font_); }
+    int settings_cursor() const { return settings_cursor_; }
+    bool settings_reset_confirm() const { return settings_reset_confirm_; }
+    int power_cursor() const { return power_cursor_; }
+    bool power_confirm() const { return power_confirm_; }
     bool builder_strict_default() const { return builder_strict_; }
     bool knob_blind_default() const { return knob_blind_; }
     bool is_paused() const { return paused_; }
@@ -149,6 +165,9 @@ private:
     void builder_undo();
     void builder_redo();
     void builder_clear_layer(uint8_t ly);
+    void restore_mix_for_exit();
+    void execute_power_selection();
+    void activate_settings_row(int dir);
 
     static constexpr float kSpeedPresets[3] = {0.60f, 0.80f, 1.00f};
     static constexpr int kSpeedPercents[3] = {60, 80, 100};
@@ -167,6 +186,12 @@ private:
     Screen prev_screen_;
     ChallengeHub active_hub_;
     PadLayout layout_;
+    UiTheme theme_;
+    UiFont font_;
+    int settings_cursor_;
+    bool settings_reset_confirm_;
+    int power_cursor_;
+    bool power_confirm_;
     bool builder_strict_;
     bool knob_blind_;
     bool paused_;

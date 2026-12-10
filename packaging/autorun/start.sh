@@ -39,8 +39,22 @@ mkdir -p "$QUEST_DIR"
 cp "$BIN_SRC" "$BIN_RUN"
 chmod +x "$BIN_RUN"
 
+EXIT_RC=0
 cleanup() {
     rm -f "$BIN_RUN"
+    if [ "$EXIT_RC" -eq 43 ]; then
+        # Reboot or PowerOff already requested via systemd
+        return
+    fi
+    if [ "$EXIT_RC" -eq 42 ]; then
+        # User chose "Launch MPC App" without rebooting
+        if [ "${MPSELECTOR:-0}" = "1" ]; then
+            pkill -TERM mpselector 2>/dev/null || true
+            sleep 0.2
+        fi
+        systemctl start ac50.service 2>/dev/null || true
+        return
+    fi
     if [ "${MPSELECTOR:-0}" != "1" ]; then
         systemctl start ac50.service 2>/dev/null || true
     fi
@@ -52,4 +66,8 @@ if [ "${MPSELECTOR:-0}" != "1" ]; then
     systemctl stop ac50.service 2>/dev/null || true
 fi
 
+set +e
 "$BIN_RUN" --cartridge "$CART_DIR" --save "$SAVE_FILE"
+EXIT_RC=$?
+set -e
+exit 0

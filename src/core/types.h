@@ -194,6 +194,7 @@ enum class Screen : uint8_t {
     Results,
     PostureLab,
     HelpOverlay,
+    Settings,
     PowerMenu,
 };
 
@@ -202,6 +203,24 @@ enum class ExitAction : uint8_t {
     ReturnToSelector,
     Reboot,
     PowerOff,
+    LaunchMpcApp,
+};
+
+enum class UiTheme : uint8_t {
+    NightDeck = 0,
+    MpcClassic = 1,
+    StudioDay = 2,
+    VintageLcd = 3,
+    Synthwave = 4,
+    HighContrast = 5,
+    Count = 6,
+};
+
+enum class UiFont : uint8_t {
+    ModernSans = 0,
+    BoldDisplay = 1,
+    RetroPixel = 2,
+    Count = 3,
 };
 
 enum class EarPhase : uint8_t {
@@ -317,6 +336,8 @@ struct SaveData {
     uint8_t layout;         // 0 = Standard, 1 = Mirrored
     uint8_t builder_strict; // 1 = Strict recipe, 0 = Free open
     uint8_t knob_blind;     // 0 = Guided (max A), 1 = Blind Ear (max S)
+    uint8_t theme;          // 0..5 UiTheme
+    uint8_t font;           // 0..2 UiFont
     uint8_t lesson_count;
     LessonProgress lessons[kMaxLessons];
 };

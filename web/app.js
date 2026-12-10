@@ -543,8 +543,13 @@
       return;
     }
 
+    if (action === 4) {
+      await restartSystem("Switched to Stock MPC App (simulated in browser)");
+      return;
+    }
+
     const msg = action === 1
-      ? "Returned to selector — simulator restarted"
+      ? "Returned to MP Selector (simulated) — restarted"
       : "System rebooted";
     await restartSystem(msg);
   }

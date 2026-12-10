@@ -714,6 +714,91 @@ int test_save_json_id_keyed_and_empty_defaults() {
     return 0;
 }
 
+int test_settings_themes_fonts_and_power_confirmation() {
+    static mq::Engine eng;
+    static uint32_t fb[mq::kScreenW * mq::kScreenH];
+    eng.init();
+    eng.skip_boot();
+
+    uint8_t* json = nullptr;
+    size_t jlen = 0;
+    CHECK(read_all("cartridges/01-day-one-beats/cartridge.json", &json, &jlen));
+    CHECK(eng.load_cartridge_json(reinterpret_cast<const char*>(json), jlen));
+    free(json);
+
+    // SHIFT + Pad 16 opens Settings from ModeSelect
+    eng.on_button(mq::Button::Shift, true);
+    eng.on_pad(15, 110, true);
+    eng.on_button(mq::Button::Shift, false);
+    CHECK(eng.screen() == mq::Screen::Settings);
+
+    // Cycle all 6 themes and 3 fonts live & render each cleanly
+    for (int t = 0; t < static_cast<int>(mq::UiTheme::Count); ++t) {
+        eng.render_frame(fb);
+        eng.on_button(mq::Button::B3, true); // Row 0 = Theme
+    }
+    eng.set_theme(mq::UiTheme::VintageLcd);
+    eng.on_encoder(1); // Row 1 = Font
+    CHECK(eng.settings_cursor() == 1);
+    for (int f = 0; f < static_cast<int>(mq::UiFont::Count); ++f) {
+        eng.render_frame(fb);
+        eng.on_button(mq::Button::B3, true);
+    }
+    eng.set_font(mq::UiFont::BoldDisplay);
+    eng.render_frame(fb);
+
+    // Verify theme & font persist cleanly through save.json
+    char sbuf[4096] = {};
+    size_t sn = eng.export_save_json(sbuf, sizeof(sbuf));
+    CHECK(sn > 20);
+    static mq::Engine eng2;
+    eng2.init();
+    CHECK(eng2.load_save_json(sbuf, sn));
+    CHECK(eng2.theme() == mq::UiTheme::VintageLcd);
+    CHECK(eng2.font() == mq::UiFont::BoldDisplay);
+
+    // Close Settings with B1 back to ModeSelect
+    eng.on_button(mq::Button::B1, true);
+    CHECK(eng.screen() == mq::Screen::ModeSelect);
+
+    // POWER button opens Power Modal, pressing POWER again closes cleanly (no accidental exit!)
+    eng.on_button(mq::Button::Power, true);
+    CHECK(eng.screen() == mq::Screen::PowerMenu);
+    CHECK(!eng.power_confirm());
+    CHECK(eng.power_cursor() == 1); // Default highlight: Launch MPC App
+    eng.render_frame(fb);
+    eng.on_button(mq::Button::Power, true);
+    CHECK(eng.screen() == mq::Screen::ModeSelect);
+    CHECK(eng.exit_action() == mq::ExitAction::None);
+
+    // POWER -> B2 enters Power Off CONFIRMATION (does not power off yet!)
+    eng.on_button(mq::Button::Power, true);
+    CHECK(eng.screen() == mq::Screen::PowerMenu);
+    eng.on_button(mq::Button::B2, true);
+    CHECK(eng.power_confirm());
+    CHECK(eng.exit_action() == mq::ExitAction::None);
+    eng.render_frame(fb);
+    // B1 cancels confirmation safely back to Power Menu
+    eng.on_button(mq::Button::B1, true);
+    CHECK(!eng.power_confirm());
+    CHECK(eng.screen() == mq::Screen::PowerMenu);
+    // Confirm Power Off with B2 -> B3
+    eng.on_button(mq::Button::B2, true);
+    eng.on_button(mq::Button::B3, true);
+    CHECK(eng.exit_action() == mq::ExitAction::PowerOff);
+    eng.clear_exit_action();
+
+    // Verify Launch MPC App directly (no reboot!)
+    eng.on_button(mq::Button::B1, true); // Stay
+    eng.on_button(mq::Button::Power, true);
+    CHECK(eng.power_cursor() == 1);
+    eng.on_button(mq::Button::B3, true);
+    CHECK(eng.exit_action() == mq::ExitAction::LaunchMpcApp);
+
+    puts("[PASS] SHIFT+P16 Settings (6 themes, 3 fonts), Power confirmation & Launch MPC App");
+    return 0;
+}
+
 } // namespace
 
 int main() {
@@ -725,6 +810,7 @@ int main() {
     if (test_shortcut_dojo() != 0) return 1;
     if (test_knob_lab() != 0) return 1;
     if (test_save_json_id_keyed_and_empty_defaults() != 0) return 1;
+    if (test_settings_themes_fonts_and_power_confirmation() != 0) return 1;
     puts("ALL MPC QUEST V0.4 CORE TESTS PASSED!");
     return 0;
 }

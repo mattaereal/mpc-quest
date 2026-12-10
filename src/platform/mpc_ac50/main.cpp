@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -93,16 +94,33 @@ void load_cartridge_dir(mq::Engine& engine, const char* dir) {
     fprintf(stderr, "mpc-quest: loaded cartridge from %s (%d WAVs)\n", dir, loaded);
 }
 
-// Monitor Linux evdev power key (/dev/input/event0..7, KEY_POWER = 116)
+// Monitor Linux evdev power key (/dev/input/event0..15, PMIC KEY_POWER = 116)
 struct PowerKeyMonitor {
-    static constexpr int kMaxEv = 8;
+    static constexpr int kMaxEv = 16;
     int fds[kMaxEv];
+
+    static bool has_power_key(int fd) {
+        unsigned long evbits[1] = {0};
+        if (ioctl(fd, EVIOCGBIT(0, sizeof(evbits)), evbits) < 0) return true;
+        if (!(evbits[0] & (1UL << EV_KEY))) return false;
+        unsigned long keybits[(KEY_MAX + 8 * sizeof(unsigned long)) / (8 * sizeof(unsigned long))] = {};
+        if (ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(keybits)), keybits) < 0) return true;
+        const size_t bits_per_word = 8 * sizeof(unsigned long);
+        return (keybits[KEY_POWER / bits_per_word] & (1UL << (KEY_POWER % bits_per_word))) != 0;
+    }
 
     void open_all() {
         for (int i = 0; i < kMaxEv; ++i) {
+            fds[i] = -1;
             char p[32];
             snprintf(p, sizeof(p), "/dev/input/event%d", i);
-            fds[i] = ::open(p, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+            int fd = ::open(p, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+            if (fd < 0) continue;
+            if (has_power_key(fd)) {
+                fds[i] = fd;
+            } else {
+                ::close(fd);
+            }
         }
     }
 
@@ -233,12 +251,16 @@ int main(int argc, char** argv) {
     pwr.close_all();
     sync();
 
-    if (action == mq::ExitAction::Reboot) {
+    if (action == mq::ExitAction::LaunchMpcApp) {
+        return 42;
+    } else if (action == mq::ExitAction::Reboot) {
         int rc = system("systemctl reboot");
         (void)rc;
+        return 43;
     } else if (action == mq::ExitAction::PowerOff) {
         int rc = system("systemctl poweroff");
         (void)rc;
+        return 43;
     }
     return 0;
 }
