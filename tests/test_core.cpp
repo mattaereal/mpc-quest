@@ -47,6 +47,13 @@ void wr_u32_le(uint8_t* p, uint32_t v) {
     p[3] = static_cast<uint8_t>((v >> 24) & 0xFFu);
 }
 
+void open_hub_via_coverflow(mq::Engine& eng, int hub_idx) {
+    if (static_cast<int>(eng.active_hub()) != hub_idx) {
+        eng.on_pad(hub_idx, 100, true); // First tap previews Cover Flow card
+    }
+    eng.on_button(mq::Button::B3, true); // B3 enters focused Cover Flow hub
+}
+
 int test_boot_6_mode_hub_and_posture_lab() {
     static mq::Engine eng;
     static uint32_t fb[mq::kScreenW * mq::kScreenH];
@@ -80,7 +87,7 @@ int test_boot_6_mode_hub_and_posture_lab() {
     eng.on_button(mq::Button::Stop, true);
     CHECK(eng.screen() == mq::Screen::ModeSelect);
 
-    // Verify all 6 Challenge Hubs reachable via Pads 1..6 and Encoder
+    // Verify Cover Flow pages 1..6: first tap focuses preview, second tap enters hub!
     const mq::ChallengeHub expected_hubs[6] = {
         mq::ChallengeHub::BeatHighway,
         mq::ChallengeHub::EarDetective,
@@ -90,7 +97,13 @@ int test_boot_6_mode_hub_and_posture_lab() {
         mq::ChallengeHub::KnobLab,
     };
     for (int i = 0; i < 6; ++i) {
-        eng.on_pad(i, 100, true);
+        if (i > 0) {
+            eng.on_pad(i, 100, true); // First tap previews Cover Flow card
+            CHECK(eng.active_hub() == expected_hubs[i]);
+            CHECK(eng.screen() == mq::Screen::ModeSelect);
+            eng.render_frame(fb);
+        }
+        eng.on_pad(i, 100, true); // Second tap enters focused hub
         CHECK(eng.active_hub() == expected_hubs[i]);
         if (i == 3) {
             CHECK(eng.screen() == mq::Screen::PostureLab);
@@ -113,14 +126,19 @@ int test_boot_6_mode_hub_and_posture_lab() {
         CHECK(eng.screen() == mq::Screen::ModeSelect);
     }
 
-    // Encoder scrolls through all 6 hub cards
+    // Encoder & -/+ wrap smoothly across all 8 Cover Flow pages and render every live preview!
     eng.on_pad(0, 100, true);
-    eng.on_button(mq::Button::B1, true);
     CHECK(eng.active_hub() == mq::ChallengeHub::BeatHighway);
-    for (int i = 1; i < 6; ++i) {
+    for (int i = 1; i < 8; ++i) {
         eng.on_encoder(1);
-        CHECK(eng.active_hub() == expected_hubs[i]);
+        CHECK(static_cast<int>(eng.active_hub()) == i);
+        eng.render_frame(fb);
     }
+    eng.on_button(mq::Button::Plus, true); // Wraps 7 -> 0
+    CHECK(eng.active_hub() == mq::ChallengeHub::BeatHighway);
+    eng.on_button(mq::Button::Minus, true); // Wraps 0 -> 7
+    CHECK(eng.active_hub() == mq::ChallengeHub::ScaleLab);
+    eng.on_pad(0, 100, true);
 
     uint8_t btn_leds[static_cast<int>(mq::Button::Count)] = {};
     eng.get_button_leds(btn_leds);
@@ -163,7 +181,7 @@ int test_cartridge_22_lessons_zero_hard_locks() {
         mq::ChallengeHub::ScaleLab,
     };
     for (mq::ChallengeHub h : hubs) {
-        eng.on_pad(static_cast<int>(h), 100, true);
+        open_hub_via_coverflow(eng, static_cast<int>(h));
         CHECK(eng.hub_lesson_count() >= 1);
         eng.on_button(mq::Button::B1, true);
     }
@@ -277,7 +295,7 @@ int test_ear_detective_hints_and_grading() {
     free(json);
 
     // Enter Ear Detective hub (Pad 2 = index 1) -> Case 1 unlocked immediately!
-    eng.on_pad(1, 100, true);
+    open_hub_via_coverflow(eng, 1);
     CHECK(eng.screen() == mq::Screen::CampaignMap);
     CHECK(eng.hub_lesson_count() >= 4);
     CHECK(eng.is_lesson_unlocked(eng.selected_lesson()));
@@ -349,7 +367,7 @@ int test_beat_builder_colors_lockout_cursor_undo_redo_mutejam() {
     CHECK(rgb_eq(mq::Engine::builder_layer_color(true, 3), mq::kInstrumentColors[2]));  // Hat=Magenta
 
     // Enter Beat Builder hub (Pad 3 = index 2)
-    eng.on_pad(2, 100, true);
+    open_hub_via_coverflow(eng, 2);
     CHECK(eng.hub_lesson_count() >= 2);
     eng.on_button(mq::Button::B3, true); // Intro
     CHECK(eng.builder_strict_default() == true);
@@ -460,7 +478,7 @@ int test_shortcut_dojo() {
     bool tested_shift_alone = false;
 
     // Enter Shortcut Dojo hub (Pad 5 = index 4)
-    eng.on_pad(4, 100, true);
+    open_hub_via_coverflow(eng, 4);
     CHECK(eng.screen() == mq::Screen::CampaignMap);
     int dojo_cnt = eng.hub_lesson_count();
     CHECK(dojo_cnt >= 1);
@@ -569,7 +587,7 @@ int test_knob_lab() {
     float prev_filter = eng.filter_cutoff();
 
     // Enter Knob & FX Lab hub (Pad 6 = index 5)
-    eng.on_pad(5, 100, true);
+    open_hub_via_coverflow(eng, 5);
     CHECK(eng.screen() == mq::Screen::CampaignMap);
     CHECK(eng.hub_lesson_count() >= 1);
 
@@ -649,7 +667,7 @@ int test_save_json_id_keyed_and_empty_defaults() {
     CHECK(eng.load_cartridge_json(reinterpret_cast<const char*>(json), jlen));
 
     // Toggle builder_strict off, then load "{}" -> must preserve builder_strict = true!
-    eng.on_pad(2, 100, true);
+    open_hub_via_coverflow(eng, 2);
     eng.on_button(mq::Button::B3, true);
     eng.on_button(mq::Button::B2, true);
     CHECK(!eng.builder_strict_default());
@@ -660,7 +678,7 @@ int test_save_json_id_keyed_and_empty_defaults() {
     eng.on_button(mq::Button::B1, true);
 
     // Complete an Ear Detective lesson and verify save JSON is keyed by lesson.id
-    eng.on_pad(1, 100, true);
+    open_hub_via_coverflow(eng, 1);
     int ear_idx = eng.selected_lesson();
     const char* ear_id = eng.cartridge().lessons[ear_idx].id;
     eng.on_button(mq::Button::B3, true);
@@ -839,7 +857,7 @@ int test_chop_lab_sniper_and_flip_highway() {
     load_cartridge_wavs_from_dir(eng, "cartridges/02-chop-and-melody");
 
     // Enter Chop Lab hub via Pad 7 (index 6)
-    eng.on_pad(6, 100, true);
+    open_hub_via_coverflow(eng, 6);
     CHECK(eng.active_hub() == mq::ChallengeHub::ChopLab);
     CHECK(eng.screen() == mq::Screen::CampaignMap);
     CHECK(eng.hub_lesson_count() >= 1);
@@ -1041,7 +1059,7 @@ int test_scale_lab_16_levels_pitch_and_stages() {
     load_cartridge_wavs_from_dir(eng, "cartridges/02-chop-and-melody");
 
     // Enter Scale Lab hub via Pad 8 (index 7)
-    eng.on_pad(7, 100, true);
+    open_hub_via_coverflow(eng, 7);
     CHECK(eng.active_hub() == mq::ChallengeHub::ScaleLab);
     CHECK(eng.screen() == mq::Screen::CampaignMap);
     CHECK(eng.hub_lesson_count() >= 1);
@@ -1205,7 +1223,7 @@ int test_sandbox_wav_xpm_export_and_multi_cartridge() {
     char xpm_buf[16384];
 
     // Enter Chop Lab, finish to Results, and verify export_project_wav / slice / Drum XPM
-    eng.on_pad(6, 100, true);
+    open_hub_via_coverflow(eng, 6);
     eng.on_button(mq::Button::B3, true);
     eng.on_button(mq::Button::B3, true);
     int sc = eng.chop_lab().slice_count;
@@ -1238,7 +1256,7 @@ int test_sandbox_wav_xpm_export_and_multi_cartridge() {
     // Return to ModeSelect, enter Scale Lab, finish to Results, and verify Keygroup XPM + pad WAV
     eng.on_button(mq::Button::B1, true);
     eng.on_button(mq::Button::B1, true);
-    eng.on_pad(7, 100, true);
+    open_hub_via_coverflow(eng, 7);
     eng.on_button(mq::Button::B3, true); // Intro
     eng.on_button(mq::Button::B3, true); // Root
     eng.on_button(mq::Button::B3, true); // Phrase

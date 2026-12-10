@@ -105,6 +105,8 @@ public:
     uint16_t lesson_physical_mask(const LessonDef& l) const;
 
     int hub_lesson_count() const;
+    int hub_lesson_count_for(ChallengeHub hub) const;
+    int hub_cleared_count_for(ChallengeHub hub) const;
     int hub_lesson_at(int list_pos) const;
     int selected_lesson() const { return selected_lesson_; }
     bool is_lesson_unlocked(int idx) const;

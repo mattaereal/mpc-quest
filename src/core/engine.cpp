@@ -621,15 +621,32 @@ bool Engine::consume_save_dirty() {
     return d;
 }
 
-int Engine::hub_lesson_count() const {
+int Engine::hub_lesson_count_for(ChallengeHub hub) const {
     LessonMode want = LessonMode::BeatHighway;
-    if (!hub_to_mode(active_hub_, want)) return 0;
+    if (!hub_to_mode(hub, want)) return 0;
 
     int count = 0;
     for (int i = 0; i < cart_.lesson_count; ++i) {
         if (cart_.lessons[i].mode == want) ++count;
     }
     return count;
+}
+
+int Engine::hub_cleared_count_for(ChallengeHub hub) const {
+    LessonMode want = LessonMode::BeatHighway;
+    if (!hub_to_mode(hub, want)) return 0;
+
+    int cleared = 0;
+    for (int i = 0; i < cart_.lesson_count; ++i) {
+        if (cart_.lessons[i].mode != want) continue;
+        const LessonProgress* lp = progress_for_lesson(i);
+        if (lp && lp->clears > 0) ++cleared;
+    }
+    return cleared;
+}
+
+int Engine::hub_lesson_count() const {
+    return hub_lesson_count_for(active_hub_);
 }
 
 int Engine::hub_lesson_at(int list_pos) const {
@@ -1875,9 +1892,19 @@ void Engine::on_pad(int pad, uint8_t velocity, bool pressed) {
     switch (screen_) {
         case Screen::ModeSelect:
             if (pad < static_cast<int>(ChallengeHub::Count)) {
-                Screen prev = screen_;
-                enter_hub(static_cast<ChallengeHub>(pad));
-                if (screen_ != prev) audio_.trigger_click(true, 0.35f);
+                ChallengeHub target = static_cast<ChallengeHub>(pad);
+                if (active_hub_ == target) {
+                    Screen prev = screen_;
+                    enter_hub(target);
+                    if (screen_ != prev) {
+                        audio_.trigger_click(true, 0.35f);
+                    } else if (cart_reg_count_ > 1) {
+                        request_cartridge_switch((active_cart_idx_ + 1) % cart_reg_count_);
+                    }
+                } else {
+                    active_hub_ = target;
+                    audio_.trigger_click(false, 0.24f);
+                }
             }
             break;
 
@@ -2100,6 +2127,12 @@ void Engine::on_button(Button btn, bool pressed) {
             power_cursor_ = (power_cursor_ + 4) % 5;
             audio_.trigger_click(false, 0.22f);
             update_leds();
+        } else if (screen_ == Screen::ModeSelect) {
+            int n = static_cast<int>(ChallengeHub::Count);
+            int cur = static_cast<int>(active_hub_);
+            active_hub_ = static_cast<ChallengeHub>((cur + n - 1) % n);
+            audio_.trigger_click(false, 0.22f);
+            update_leds();
         } else if (shift_held_ && screen_ == Screen::Playing &&
             cart_.lessons[selected_lesson_].mode == LessonMode::LayerBuilder &&
             seq_.phase == BuilderPhase::Recording) {
@@ -2117,6 +2150,12 @@ void Engine::on_button(Button btn, bool pressed) {
             update_leds();
         } else if (screen_ == Screen::PowerMenu && !power_confirm_) {
             power_cursor_ = (power_cursor_ + 1) % 5;
+            audio_.trigger_click(false, 0.22f);
+            update_leds();
+        } else if (screen_ == Screen::ModeSelect) {
+            int n = static_cast<int>(ChallengeHub::Count);
+            int cur = static_cast<int>(active_hub_);
+            active_hub_ = static_cast<ChallengeHub>((cur + 1) % n);
             audio_.trigger_click(false, 0.22f);
             update_leds();
         } else if (shift_held_ && screen_ == Screen::Playing &&
@@ -2143,7 +2182,11 @@ void Engine::on_button(Button btn, bool pressed) {
             } else if (btn == Button::B3 || btn == Button::Play || btn == Button::WheelPush) {
                 Screen prev = screen_;
                 enter_hub(active_hub_);
-                if (screen_ != prev) audio_.trigger_click(true, 0.35f);
+                if (screen_ != prev) {
+                    audio_.trigger_click(true, 0.35f);
+                } else if (cart_reg_count_ > 1) {
+                    request_cartridge_switch((active_cart_idx_ + 1) % cart_reg_count_);
+                }
             } else if (btn == Button::SampleSelect) {
                 if (cart_reg_count_ > 1) {
                     int base = (requested_cart_idx_ >= 0 && requested_cart_idx_ < cart_reg_count_)
@@ -2952,13 +2995,12 @@ void Engine::on_encoder(int delta) {
             }
         }
     } else if (screen_ == Screen::ModeSelect) {
+        int n = static_cast<int>(ChallengeHub::Count);
         int cur = static_cast<int>(active_hub_);
-        int next = clampi(cur + (delta > 0 ? 1 : -1), 0, static_cast<int>(ChallengeHub::Count) - 1);
-        if (next != cur) {
-            active_hub_ = static_cast<ChallengeHub>(next);
-            audio_.trigger_click(false, 0.22f);
-            update_leds();
-        }
+        int step = (delta > 0) ? 1 : -1;
+        active_hub_ = static_cast<ChallengeHub>((cur + step + n) % n);
+        audio_.trigger_click(false, 0.22f);
+        update_leds();
     } else if (screen_ == Screen::CampaignMap) {
         int cnt = hub_lesson_count();
         if (cnt <= 0) return;

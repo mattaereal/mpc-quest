@@ -475,8 +475,255 @@ void draw_boot_screen(Canvas& c, const Engine& e) {
     c.draw_text_center(160, 206, "PRESS ANY PAD TO SKIP", rgb32(84, 96, 120), 1);
 }
 
+// Live animated miniature challenge layout preview for Cover Flow Mode Picker
+void draw_mode_preview(Canvas& c, int mode_idx, int x, int y, int w, int h, float t, bool is_hero) {
+    bool is_vintage = g_theme.is_light && (((g_theme.bg >> 16) & 0xFFu) < 200u);
+    auto col_tone = [&](uint32_t raw) -> uint32_t {
+        if (!is_hero) return scale_col(is_vintage ? kColDim : raw, 0.55f);
+        if (is_vintage) return kColText;
+        return g_theme.is_light ? scale_col(raw, 0.65f) : raw;
+    };
+
+    c.fill_rect(x, y, w, h, kColInset);
+
+    switch (mode_idx) {
+        case 0: { // BEAT HIGHWAY: 4 scrolling colored vertical lanes + hit bar
+            int hw_w = is_hero ? (w - 26) : w;
+            int lw = (hw_w - 6) / 4;
+            int hit_y = y + h - 12;
+            for (int lane = 0; lane < 4; ++lane) {
+                int lx = x + 3 + lane * lw;
+                c.fill_rect(lx + 1, y + 2, lw - 2, h - 4, kColPanel);
+                uint32_t rc = col_tone(to_col(kRowColors[lane]));
+                // Falling note blocks (animated scroll)
+                for (int k = 0; k < 2; ++k) {
+                    float phase = t * 0.72f + lane * 0.31f + k * 0.52f;
+                    phase = phase - floorf_mq(phase);
+                    int ny = y + 3 + static_cast<int>(phase * static_cast<float>(hit_y - y - 10));
+                    int nh = is_hero ? 7 : 5;
+                    c.fill_rect(lx + 3, ny, lw - 6, nh, rc);
+                    if (is_hero) c.fill_rect(lx + 4, ny + 1, lw - 8, 1, kColText);
+                }
+                // Hit receptor
+                c.draw_rect(lx + 2, hit_y - 3, lw - 4, 6, rc);
+            }
+            c.fill_rect(x + 2, hit_y, hw_w - 4, 1, kColText);
+            if (is_hero) {
+                int hx = x + hw_w + 3;
+                c.fill_rect(hx, y + 4, 18, 4, kColGold);
+                c.fill_rect(hx, y + 12, 14, 3, kColCyan);
+                c.fill_rect(hx, y + 22, 16, 3, kColGreen);
+                c.fill_rect(hx, y + 34, 12, 3, kColAmber);
+                for (int r = 0; r < 4; ++r) {
+                    c.fill_rect(hx + (r & 1) * 9, y + 48 + (r >> 1) * 9, 6, 6, col_tone(to_col(kRowColors[r])));
+                }
+            }
+            break;
+        }
+        case 1: { // EAR DETECTIVE: pulsing sound waves + 4-step Hint Ladder + "?" mystery boxes
+            uint32_t amb = col_tone(to_col(kHubColors[1]));
+            int bars = is_hero ? 14 : 7;
+            int bw = (w - 10) / bars;
+            int cy = y + h / 2 - (is_hero ? 8 : 4);
+            for (int b = 0; b < bars; ++b) {
+                float wave = 0.25f + 0.75f * fabsf_mq(sinf_mq(t * 4.5f + b * 0.65f));
+                int bh = clampi(static_cast<int>(wave * (is_hero ? 24.0f : 14.0f)), 3, 24);
+                c.fill_rect(x + 5 + b * bw, cy - bh / 2, bw - 2, bh, (b % 3 == 0) ? amb : col_tone(kColCyan));
+            }
+            if (is_hero) {
+                for (int q = 0; q < 4; ++q) {
+                    int qx = x + 12 + q * 30;
+                    int qy = y + h - 24;
+                    bool lit = (static_cast<int>(t * 2.5f) % 4) == q;
+                    c.fill_rect(qx, qy, 24, 16, lit ? kColPanelHi : kColPanel);
+                    c.draw_rect(qx, qy, 24, 16, lit ? amb : kColBorder);
+                    c.draw_text_center(qx + 12, qy + 5, "?", lit ? amb : kColDim, 1);
+                }
+            }
+            break;
+        }
+        case 2: { // BEAT BUILDER: 4 color-locked sequencer rows + live sweeping playhead
+            int steps = is_hero ? 16 : 8;
+            int row_h = (h - 10) / 4;
+            int gx = is_hero ? (x + 22) : (x + 4);
+            int sw = (w - (gx - x) - 4) / steps;
+            int head = static_cast<int>(t * 6.0f) % steps;
+            static const uint16_t kPat[4] = {0x1141u, 0x1010u, 0xAAAAu, 0x0101u};
+            for (int r = 0; r < 4; ++r) {
+                int ry = y + 5 + r * row_h;
+                uint32_t rc = col_tone(to_col(kInstrumentColors[r]));
+                if (is_hero) {
+                    c.fill_rect(x + 3, ry + 2, 15, row_h - 4, kColPanel);
+                    c.draw_rect(x + 3, ry + 2, 15, row_h - 4, rc);
+                }
+                for (int s = 0; s < steps; ++s) {
+                    int sx = gx + s * sw;
+                    bool on = ((kPat[r] >> (s & 15)) & 1u) != 0;
+                    bool is_h = (s == head);
+                    c.fill_rect(sx, ry + 2, (sw > 2) ? (sw - 1) : 1, row_h - 4,
+                                on ? (is_h ? kColText : rc) : (is_h ? kColPanelHi : kColPanel));
+                }
+            }
+            break;
+        }
+        case 3: { // POSTURE & LAYOUT LAB: mini 4x4 pad grid + 2-hand POV finger capsules
+            int cell = is_hero ? 12 : 8;
+            int gap = 2;
+            int gx0 = x + (is_hero ? 6 : (w - (cell * 4 + gap * 3)) / 2);
+            int gy0 = y + (h - (cell * 4 + gap * 3)) / 2;
+            int active_p = static_cast<int>(t * 3.0f) % 4;
+            for (int row = 0; row < 4; ++row) {
+                int dr = 3 - row;
+                uint32_t rc = col_tone(to_col(kRowColors[row]));
+                for (int col = 0; col < 4; ++col) {
+                    int px = gx0 + col * (cell + gap);
+                    int py = gy0 + dr * (cell + gap);
+                    bool hit = (row == 0 && col == active_p);
+                    c.fill_rect(px, py, cell, cell, hit ? kColText : scale_col(rc, is_hero ? 0.55f : 0.45f));
+                    c.draw_rect(px, py, cell, cell, rc);
+                }
+            }
+            if (is_hero) {
+                int fx0 = x + 68;
+                static const int kFh[8] = {18, 24, 28, 16, 16, 28, 24, 18};
+                for (int f = 0; f < 8; ++f) {
+                    int fx = fx0 + f * 8 + (f >= 4 ? 4 : 0);
+                    int dip = ((f == 2 && active_p == 1) || (f == 3 && active_p == 0) ||
+                               (f == 5 && active_p == 2) || (f == 6 && active_p == 3)) ? 4 : 0;
+                    uint32_t fc = (f < 4) ? col_tone(kColCyan) : col_tone(kColAmber);
+                    c.fill_rect(fx, y + 12 + (28 - kFh[f]) + dip, 6, kFh[f], dip ? kColText : kColPanelHi);
+                    c.draw_rect(fx, y + 12 + (28 - kFh[f]) + dip, 6, kFh[f], fc);
+                }
+                c.fill_rect(fx0 + 2, y + 48, 28, 14, kColPanel);
+                c.draw_rect(fx0 + 2, y + 48, 28, 14, col_tone(kColCyan));
+                c.fill_rect(fx0 + 36, y + 48, 28, 14, kColPanel);
+                c.draw_rect(fx0 + 36, y + 48, 28, 14, col_tone(kColAmber));
+            }
+            break;
+        }
+        case 4: { // SHORTCUT DOJO: [SHIFT] + [P13] keycaps + timer bar
+            uint32_t vio = col_tone(to_col(kHubColors[4]));
+            if (is_hero) {
+                c.fill_rect(x + 10, y + 14, 48, 24, kColPanelHi);
+                c.draw_rect(x + 10, y + 14, 48, 24, kColAmber);
+                c.draw_text_center(x + 34, y + 23, "SHIFT", kColAmber, 1);
+
+                c.draw_text_center(x + 68, y + 23, "+", kColText, 1);
+
+                c.fill_rect(x + 78, y + 14, 48, 24, kColPanelHi);
+                c.draw_rect(x + 78, y + 14, 48, 24, vio);
+                c.draw_text_center(x + 102, y + 23, "P13", vio, 1);
+
+                float rem = 1.0f - (t * 0.35f - floorf_mq(t * 0.35f));
+                c.fill_rect(x + 10, y + 48, w - 20, 8, kColPanel);
+                c.draw_rect(x + 10, y + 48, w - 20, 8, kColBorder);
+                c.fill_rect(x + 12, y + 50, static_cast<int>((w - 24) * rem), 4, rem > 0.35f ? kColGreen : kColRed);
+                c.draw_text_center(x + w / 2, y + 63, "TRIM -> TIGHT!", kColGreen, 1);
+            } else {
+                c.fill_rect(x + 6, y + 12, w - 12, 16, kColPanel);
+                c.draw_rect(x + 6, y + 12, w - 12, 16, vio);
+                c.draw_text_center(x + w / 2, y + 17, "SHF+P", vio, 1);
+                c.fill_rect(x + 8, y + 36, w - 16, 6, kColGreen);
+            }
+            break;
+        }
+        case 5: { // KNOB & FX LAB: 3 horizontal K1..K3 meters with gold target zone
+            uint32_t teal = col_tone(to_col(kHubColors[5]));
+            int rows = 3;
+            int rh = (h - 10) / rows;
+            for (int k = 0; k < rows; ++k) {
+                int ry = y + 5 + k * rh;
+                int bx = is_hero ? (x + 26) : (x + 5);
+                int bw = w - (bx - x) - 6;
+                if (is_hero) {
+                    char kl[4] = "K1";
+                    kl[1] = static_cast<char>('1' + k);
+                    c.draw_text(x + 6, ry + 5, kl, k == 0 ? teal : kColDim, 1);
+                }
+                c.fill_rect(bx, ry + 5, bw, 8, kColPanel);
+                c.draw_rect(bx, ry + 5, bw, 8, kColBorder);
+                float val = 0.25f + 0.60f * (0.5f + 0.5f * sinf_mq(t * (1.8f + k * 0.7f) + k * 1.4f));
+                c.fill_rect(bx + 1, ry + 6, static_cast<int>((bw - 2) * val), 6, (k == 0) ? teal : col_tone(kColCyan));
+                // Gold target zone bracket
+                int tx = bx + static_cast<int>(bw * (0.35f + k * 0.2f));
+                c.draw_rect(tx, ry + 3, is_hero ? 18 : 10, 12, kColGold);
+            }
+            break;
+        }
+        case 6: { // CHOP LAB: zoomed bipolar waveform + slice markers + zero-crossing cursor
+            uint32_t coral = col_tone(to_col(kHubColors[6]));
+            int cy = y + h / 2;
+            c.fill_rect(x + 2, cy, w - 4, 1, kColBorder);
+            for (int px = 3; px < w - 3; ++px) {
+                float u = static_cast<float>(px) / static_cast<float>(w);
+                float env = 0.25f + 0.75f * expf_mq(-fabsf_mq((u - 0.18f) * 8.0f)) +
+                            0.70f * expf_mq(-fabsf_mq((u - 0.52f) * 9.0f)) +
+                            0.65f * expf_mq(-fabsf_mq((u - 0.80f) * 9.0f));
+                if (env > 1.0f) env = 1.0f;
+                float osc = sinf_mq(u * 68.0f);
+                int amp = clampi(static_cast<int>(env * fabsf_mq(osc) * (h * 0.38f)), 2, h / 2 - 4);
+                c.fill_rect(x + px, cy - amp, 1, amp * 2 + 1, (u >= 0.18f && u <= 0.52f) ? col_tone(kColCyan) : kColDim);
+            }
+            // Slice markers + live green scrub needle
+            int m1 = x + static_cast<int>(w * 0.18f);
+            int m2 = x + static_cast<int>(w * 0.52f);
+            int m3 = x + static_cast<int>(w * 0.80f);
+            c.fill_rect(m1, y + 4, 2, h - 8, kColGreen);
+            c.fill_rect(m2, y + 4, 1, h - 8, coral);
+            c.fill_rect(m3, y + 4, 1, h - 8, coral);
+            int ph = m1 + static_cast<int>((t * 1.4f - floorf_mq(t * 1.4f)) * static_cast<float>(m2 - m1));
+            c.fill_rect(ph, y + 6, 1, h - 12, kColText);
+            if (is_hero) {
+                c.fill_rect(m1 - 5, y + 4, 13, 9, kColGreen);
+                c.draw_text_center(m1 + 1, y + 5, "1", g_theme.is_light ? kColPanel : kColBg, 1);
+                c.fill_rect(m2 - 5, y + 4, 13, 9, coral);
+                c.draw_text_center(m2 + 1, y + 5, "2", g_theme.is_light ? kColPanel : kColBg, 1);
+            }
+            break;
+        }
+        case 7: { // 16-LEVELS SCALE LAB: mini 4x4 R/5 keyboard + ascending scale stairs
+            uint32_t cobalt = col_tone(to_col(kHubColors[7]));
+            int cell = is_hero ? 12 : 8;
+            int gap = 2;
+            int gx0 = x + (is_hero ? 6 : (w - (cell * 4 + gap * 3)) / 2);
+            int gy0 = y + (h - (cell * 4 + gap * 3)) / 2;
+            int cue_pad = static_cast<int>(t * 2.5f) % 8;
+            for (int row = 0; row < 4; ++row) {
+                int dr = 3 - row;
+                for (int col = 0; col < 4; ++col) {
+                    int pad = row * 4 + col;
+                    int px = gx0 + col * (cell + gap);
+                    int py = gy0 + dr * (cell + gap);
+                    bool is_r = (pad == 0 || pad == 7 || pad == 14);
+                    bool is_5 = (pad == 4 || pad == 11);
+                    bool cue = (pad == cue_pad);
+                    uint32_t br = cue ? kColGreen : (is_r ? kColGold : (is_5 ? col_tone(kColCyan) : cobalt));
+                    c.fill_rect(px, py, cell, cell, cue ? kColPanelHi : kColPanel);
+                    c.draw_rect(px, py, cell, cell, br);
+                    if (is_hero && (is_r || is_5)) {
+                        c.draw_text_center(px + cell / 2, py + 3, is_r ? "R" : "5", br, 1);
+                    }
+                }
+            }
+            if (is_hero) {
+                // Ascending pitch steps on right half
+                for (int s = 0; s < 6; ++s) {
+                    int sx = x + 68 + s * 11;
+                    int sh = 10 + s * 7;
+                    int sy = y + h - 10 - sh;
+                    bool on = (s == (cue_pad % 6));
+                    c.fill_rect(sx, sy, 8, sh, on ? kColGreen : (s == 0 ? kColGold : (s == 3 ? col_tone(kColCyan) : cobalt)));
+                }
+            }
+            break;
+        }
+        default:
+            break;
+    }
+}
+
 void draw_mode_select(Canvas& c, const Engine& e) {
-    // Top bar (y=0..20)
+    // Top bar (y=0..19)
     c.fill_rect(0, 0, kScreenW, 20, kColHeader);
     c.fill_rect(0, 19, kScreenW, 1, kColCrimson);
     c.draw_text(6, 6, "MPC QUEST OS", kColCrimson, 1);
@@ -499,61 +746,154 @@ void draw_mode_select(Canvas& c, const Engine& e) {
 
     c.draw_text_right(314, 6, e.layout_name(), kColAmber, 1);
 
-    struct Card {
+    struct ModePage {
         const char* pad;
+        const char* tag;
         const char* title;
-        const char* line1;
-        const char* line2;
+        const char* desc;
         uint32_t col;
     };
-    const Card cards[8] = {
-        {"P1", "1. BEAT HIGHWAY", "Guitar Hero tracks", "Day-1 to Liquid DnB", to_col(kHubColors[0])},
-        {"P2", "2. EAR DETECTIVE", "Listen & mimic", "4-step Hint Ladder", to_col(kHubColors[1])},
-        {"P3", "3. BEAT BUILDER", "Layer sequencer", "Strict/Free + Mute", to_col(kHubColors[2])},
-        {"P4", "4. POSTURE LAB", "2-Hand POV fingers", "Std vs Mirrored", to_col(kHubColors[3])},
-        {"P5", "5. SHORTCUT DOJO", "MPC 1.4 shortcuts", "Real beat scenarios", to_col(kHubColors[4])},
-        {"P6", "6. KNOB & FX LAB", "Filter/Pan/Gate", "Ear target training", to_col(kHubColors[5])},
-        {"P7", "7. CHOP LAB", "Transient Sniper", "Slice & flip breaks", to_col(kHubColors[6])},
-        {"P8", "8. SCALE LAB", "16-Lvl Scale Pads", "Root, 5th & bass jam", to_col(kHubColors[7])},
+    const ModePage pages[8] = {
+        {"P1", "RHYTHM",    "1. BEAT HIGHWAY",
+         "Hit falling color-coded notes on 4 lanes. Builds pocket from Day-1 grooves to Liquid DnB.",
+         to_col(kHubColors[0])},
+        {"P2", "EAR TRAIN", "2. EAR DETECTIVE",
+         "Listen to a looping mystery beat & mimic it by ear. Step up the 4-level Hint Ladder if stuck.",
+         to_col(kHubColors[1])},
+        {"P3", "SEQUENCER", "3. BEAT BUILDER",
+         "Record Kick, Snare, Hats & Chords layer by layer. Edit single steps & perform Live Mute Jams.",
+         to_col(kHubColors[2])},
+        {"P4", "ERGONOMICS","4. POSTURE & LAYOUT LAB",
+         "Practice 2-hand piano fingers on a live POV diagram. Compare Standard vs Mirrored pads.",
+         to_col(kHubColors[3])},
+        {"P5", "WORKFLOW",  "5. SHORTCUT DOJO",
+         "Master real MPC 1.4.0.8 shortcuts under musical scenarios with instant before/after payoffs.",
+         to_col(kHubColors[4])},
+        {"P6", "SOUND FX",  "6. KNOB & FILTER LAB",
+         "Sculpt LPF, Resonance, High-Pass, Pan & 1/16 Gate Slicer by ear in Guided or Blind mode.",
+         to_col(kHubColors[5])},
+        {"P7", "SAMPLING",  "7. CHOP LAB",
+         "Scrub zoomed waveforms to zero-cross hits, compare clean vs clicky, then flip your chops!",
+         to_col(kHubColors[6])},
+        {"P8", "MELODY",    "8. 16-LEVELS SCALE LAB",
+         "Play pitched bass & melody in key across 16 pads. Anchor Beat 1 roots, phrases & free jam!",
+         to_col(kHubColors[7])},
     };
 
-    int sel = static_cast<int>(e.active_hub());
-    for (int i = 0; i < 8; ++i) {
-        int col = i & 1;
-        int row = i >> 1;
-        int x = (col == 0) ? 8 : 163;
-        int y = 24 + row * 47;
-        int w = 149;
-        int h = 44;
-        bool active = (i == sel);
-        bool is_vintage = g_theme.is_light && (((g_theme.bg >> 16) & 0xFFu) < 200u);
-        uint32_t accent = is_vintage ? kColText : (g_theme.is_light ? scale_col(cards[i].col, 0.48f) : cards[i].col);
+    const int n_modes = 8;
+    int sel = clampi(static_cast<int>(e.active_hub()), 0, n_modes - 1);
+    int prev_i = (sel + n_modes - 1) % n_modes;
+    int next_i = (sel + 1) % n_modes;
+    bool is_vintage = g_theme.is_light && (((g_theme.bg >> 16) & 0xFFu) < 200u);
+    auto mode_accent = [&](int idx) -> uint32_t {
+        return is_vintage ? kColText : (g_theme.is_light ? scale_col(pages[idx].col, 0.50f) : pages[idx].col);
+    };
 
-        uint32_t card_bg = active ? (g_theme.is_light ? kColPanelHi : scale_col(cards[i].col, 0.22f)) : kColPanel;
-        c.fill_rect(x, y, w, h, card_bg);
-        c.draw_rect(x, y, w, h, active ? accent : kColBorder);
-        if (active) {
-            c.fill_rect(x, y, 3, h, accent);
-            float pulse = 0.65f + 0.35f * sinf_mq(e.time_sec() * 7.0f);
-            c.draw_rect(x - 1, y - 1, w + 2, h + 2, scale_col(g_theme.is_light ? accent : kColText, pulse));
-        }
-
-        // Pad badge pill + Title on top row
-        c.fill_rect(x + 5, y + 4, 17, 10, g_theme.is_light ? accent : scale_col(cards[i].col, 0.35f));
-        c.draw_rect(x + 5, y + 4, 17, 10, accent);
-        c.draw_text_center(x + 14, y + 6, cards[i].pad, is_vintage ? kColBg : (g_theme.is_light ? kColPanel : kColText), 1);
-
-        c.draw_text(x + 25, y + 6, cards[i].title, accent, 1, 20);
-        c.draw_text(x + 6, y + 19, cards[i].line1, kColText, 1, 23);
-        c.draw_text(x + 6, y + 31, cards[i].line2, kColDim, 1, 23);
+    // Left peeking neighbor cover (x=6, y=36, w=64, h=76)
+    {
+        uint32_t pa = mode_accent(prev_i);
+        c.fill_rect(6, 36, 64, 76, kColPanel);
+        c.draw_rect(6, 36, 64, 76, kColBorder);
+        draw_mode_preview(c, prev_i, 9, 39, 58, 56, e.time_sec(), false);
+        c.draw_text_center(38, 100, pages[prev_i].pad, scale_col(pa, 0.75f), 1);
+        c.draw_text_center(77, 70, "<", kColDim, 1);
     }
 
-    c.draw_text_center(160, 213, "P1-P8:MODE | SMP SEL:CART | SHIFT+P16:SET", kColDim, 1);
+    // Right peeking neighbor cover (x=250, y=36, w=64, h=76)
+    {
+        uint32_t na = mode_accent(next_i);
+        c.fill_rect(250, 36, 64, 76, kColPanel);
+        c.draw_rect(250, 36, 64, 76, kColBorder);
+        draw_mode_preview(c, next_i, 253, 39, 58, 56, e.time_sec(), false);
+        c.draw_text_center(282, 100, pages[next_i].pad, scale_col(na, 0.75f), 1);
+        c.draw_text_center(242, 70, ">", kColDim, 1);
+    }
+
+    // Center Hero Preview Card (x=86, y=24, w=148, h=100)
+    uint32_t accent = mode_accent(sel);
+    {
+        c.fill_rect(86, 24, 148, 100, kColPanelHi);
+        c.draw_rect(86, 24, 148, 100, accent);
+        float pulse = 0.65f + 0.35f * sinf_mq(e.time_sec() * 6.5f);
+        c.draw_rect(85, 23, 150, 102, scale_col(g_theme.is_light ? accent : kColText, pulse));
+
+        // Miniature hero header bar (88, 26, 144, 13)
+        c.fill_rect(88, 26, 144, 13, kColHeader);
+        c.fill_rect(90, 27, 17, 11, g_theme.is_light ? accent : scale_col(pages[sel].col, 0.38f));
+        c.draw_rect(90, 27, 17, 11, accent);
+        c.draw_text_center(99, 29, pages[sel].pad, is_vintage ? kColBg : (g_theme.is_light ? kColPanel : kColText), 1);
+
+        c.draw_text_center(160, 29, pages[sel].tag, accent, 1);
+
+        char pg[8];
+        fmt_int(pg, sizeof(pg), sel + 1);
+        str_append(pg, sizeof(pg), "/8");
+        c.draw_text_right(229, 29, pg, kColDim, 1);
+
+        // Live animated challenge layout preview (90, 41, 140, 80)
+        draw_mode_preview(c, sel, 90, 41, 140, 80, e.time_sec(), true);
+        c.draw_rect(90, 41, 140, 80, kColBorder);
+    }
+
+    // 8-Dot Page Indicator centered at y=129
+    {
+        int x0 = 114;
+        for (int i = 0; i < n_modes; ++i) {
+            bool act = (i == sel);
+            int dx = x0 + i * 12;
+            int cnt = (i == static_cast<int>(ChallengeHub::PostureLab))
+                ? 1 : e.hub_lesson_count_for(static_cast<ChallengeHub>(i));
+            uint32_t dc = act ? accent : (cnt > 0 ? kColDim : kColBorder);
+            if (act) {
+                c.fill_rect(dx - 2, 128, 10, 5, dc);
+            } else {
+                c.fill_rect(dx, 129, 5, 4, dc);
+            }
+        }
+    }
+
+    // Full-Width Rich Info Panel (x=8, y=137, w=304, h=82)
+    int mode_cnt = (sel == static_cast<int>(ChallengeHub::PostureLab))
+        ? 1 : e.hub_lesson_count_for(static_cast<ChallengeHub>(sel));
+    int mode_clr = (sel == static_cast<int>(ChallengeHub::PostureLab))
+        ? 0 : e.hub_cleared_count_for(static_cast<ChallengeHub>(sel));
+
+    c.fill_rect(8, 137, 304, 82, kColPanel);
+    c.draw_rect(8, 137, 304, 82, accent);
+    c.fill_rect(8, 137, 3, 82, accent);
+
+    c.draw_text(16, 143, pages[sel].title, accent, 1, 27);
+
+    char stat_buf[24];
+    uint32_t stat_col = kColGreen;
+    if (sel == static_cast<int>(ChallengeHub::PostureLab)) {
+        str_copy(stat_buf, sizeof(stat_buf), "FREE PRACTICE");
+        stat_col = kColGreen;
+    } else if (mode_cnt > 0) {
+        fmt_int(stat_buf, sizeof(stat_buf), mode_cnt);
+        str_append(stat_buf, sizeof(stat_buf), mode_cnt == 1 ? " LESSON" : " LESSONS");
+        if (mode_clr > 0) {
+            str_append(stat_buf, sizeof(stat_buf), " (");
+            str_append_int(stat_buf, sizeof(stat_buf), mode_clr);
+            str_append(stat_buf, sizeof(stat_buf), " OK)");
+        }
+        stat_col = (mode_clr >= mode_cnt) ? kColGold : kColCyan;
+    } else {
+        str_copy(stat_buf, sizeof(stat_buf), "OTHER CART");
+        stat_col = kColAmber;
+    }
+    c.draw_text_right(305, 143, stat_buf, stat_col, 1);
+
+    c.fill_rect(16, 155, 288, 1, kColBorder);
+    c.draw_text_wrapped(16, 161, 47, 3, pages[sel].desc, kColText);
+
+    c.draw_text_center(160, 206, "WHEEL/P1-P8: BROWSE | SMP SEL: CART | SHF+P16", kColDim, 1);
     draw_toast_banner(c, e);
 
     char b2lbl[20] = "B2:";
     str_append(b2lbl, sizeof(b2lbl), e.layout() == PadLayout::Mirrored ? "MIRROR" : "STD MAP");
-    c.draw_softkeys("B1:SETTINGS", b2lbl, "B3:ENTER");
+    const char* b3lbl = (mode_cnt == 0 && e.cartridge_count() > 1) ? "B3:NEXT CART" : "B3:ENTER";
+    c.draw_softkeys("B1:SETTINGS", b2lbl, b3lbl);
 }
 
 void draw_campaign_map(Canvas& c, const Engine& e) {
