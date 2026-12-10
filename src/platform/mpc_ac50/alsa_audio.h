@@ -23,6 +23,7 @@ private:
     void* pcm_ = nullptr;
     pthread_t thread_{};
     bool thread_started_ = false;
+    int period_frames_ = 128;
     std::atomic<bool> running_{false};
 };
 

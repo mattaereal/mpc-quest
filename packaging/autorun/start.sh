@@ -9,15 +9,15 @@ BIN_RUN="/run/mpc-quest"
 
 # Locate cartridge & save directory across MP Selector or standalone SD layouts
 QUEST_DIR=""
-if [ -n "${MPSELECTOR_CARD:-}" ] && [ -d "$MPSELECTOR_CARD/MPC-Quest/cartridges/01-day-one-beats" ]; then
+if [ -n "${MPSELECTOR_CARD:-}" ] && [ -d "$MPSELECTOR_CARD/MPC-Quest/cartridges" ]; then
     QUEST_DIR="$MPSELECTOR_CARD/MPC-Quest"
-elif [ -d "$SCRIPT_DIR/cartridges/01-day-one-beats" ]; then
+elif [ -d "$SCRIPT_DIR/cartridges" ]; then
     QUEST_DIR="$SCRIPT_DIR"
-elif [ -d "$PARENT_DIR/MPC-Quest/cartridges/01-day-one-beats" ]; then
+elif [ -d "$PARENT_DIR/MPC-Quest/cartridges" ]; then
     QUEST_DIR="$PARENT_DIR/MPC-Quest"
 else
     for d in /media/*/MPC-Quest; do
-        if [ -d "$d/cartridges/01-day-one-beats" ]; then
+        if [ -d "$d/cartridges" ]; then
             QUEST_DIR="$d"
             break
         fi
@@ -33,6 +33,14 @@ fi
 
 CARTS_DIR="$QUEST_DIR/cartridges"
 CART_DIR="$CARTS_DIR/01-day-one-beats"
+if [ ! -d "$CART_DIR" ]; then
+    for c in "$CARTS_DIR"/*; do
+        if [ -f "$c/cartridge.json" ]; then
+            CART_DIR="$c"
+            break
+        fi
+    done
+fi
 SANDBOX_DIR="$QUEST_DIR/sandbox"
 SAVE_FILE="$QUEST_DIR/save.json"
 mkdir -p "$QUEST_DIR" "$SANDBOX_DIR"

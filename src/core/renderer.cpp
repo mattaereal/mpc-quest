@@ -445,7 +445,7 @@ void draw_boot_screen(Canvas& c, const Engine& e) {
     }
 
     // Terminal boot status lines
-    c.draw_text_center(160, 144, "MPC QUEST OS  v0.5.0", kColText, 1);
+    c.draw_text_center(160, 144, "MPC QUEST OS  v0.7.0", kColText, 1);
     if (p < 0.40f) {
         c.draw_text_center(160, 160, "> MOUNTING AC50 DRM + MIDI...", kColDim, 1);
     } else if (p < 0.78f) {
@@ -747,8 +747,8 @@ void draw_mode_select(Canvas& c, const Engine& e) {
         {"P2", "EAR TRAIN", "2. EAR DETECTIVE",
          "Listen to a looping mystery beat & mimic it by ear. Step up the 4-level Hint Ladder if stuck.",
          to_col(kHubColors[1])},
-        {"P3", "SEQUENCER", "3. BEAT BUILDER",
-         "Record Kick, Snare, Hats & Chords layer by layer. Edit single steps & perform Live Mute Jams.",
+        {"P3", "STUDIO",    "3. STUDIO LAB (GROOVEBOX)",
+         "Build 2/4-bar beats with real MPC Swing, Velocity, Note Repeat, 16-Lvl Bass & live Pad FX!",
          to_col(kHubColors[2])},
         {"P4", "ERGONOMICS","4. POSTURE & LAYOUT LAB",
          "Practice 2-hand piano fingers on a live POV diagram. Compare Standard vs Mirrored pads.",
@@ -1616,17 +1616,23 @@ void draw_highway(Canvas& c, const Engine& e) {
     }
 
     if (!e.is_watch_mode() && st.grade_timer > 0.0f && st.last_grade != HitGrade::None) {
-        const char* gtxt = "PERFECT!";
+        char gbuf[24];
         uint32_t gcol = kColGreen;
-        if (st.last_grade == HitGrade::Good) {
-            gtxt = (st.last_offset_ms < 0.0f) ? "GOOD EARLY" : "GOOD LATE";
+        if (st.last_grade == HitGrade::Perfect) {
+            str_copy(gbuf, sizeof(gbuf), "IN THE POCKET!");
+            gcol = kColGreen;
+        } else if (st.last_grade == HitGrade::Good) {
+            int ms = static_cast<int>(st.last_offset_ms + (st.last_offset_ms >= 0.0f ? 0.5f : -0.5f));
+            str_copy(gbuf, sizeof(gbuf), (ms < 0) ? "RUSHING " : "LAID BACK +");
+            str_append_int(gbuf, sizeof(gbuf), ms);
+            str_append(gbuf, sizeof(gbuf), "ms");
             gcol = kColAmber;
-        } else if (st.last_grade == HitGrade::Miss) {
-            gtxt = "MISS";
+        } else {
+            str_copy(gbuf, sizeof(gbuf), "MISS");
             gcol = kColRed;
         }
-        c.blend_rect(58, 152, 132, 24, rgb32(10, 13, 20), 205);
-        c.draw_text_center(124, 156, gtxt, gcol, 1);
+        c.blend_rect(54, 152, 140, 24, rgb32(10, 13, 20), 205);
+        c.draw_text_center(124, 156, gbuf, gcol, 1);
 
         if (st.last_grade != HitGrade::Miss) {
             int bx = 74, bw = 100, by = 169;
@@ -1770,42 +1776,123 @@ void draw_ear_detective(Canvas& c, const Engine& e) {
 void draw_layer_builder(Canvas& c, const Engine& e) {
     const LessonDef& l = e.cartridge().lessons[e.selected_lesson()];
     const LayerSeqState& seq = e.seq();
+    int sc = (seq.step_count >= kSeqSteps && seq.step_count <= kSeqMaxSteps) ? seq.step_count : kSeqSteps;
 
+    // Header: Title | BPM | SWING % | Mode/Bars
     c.fill_rect(0, 0, kScreenW, 18, kColHeader);
-    c.draw_text(6, 5, l.title, kColCyan, 1, 34);
-    if (seq.phase == BuilderPhase::MuteJam) {
-        c.draw_text_right(312, 5, "LIVE MUTE JAM!", kColGreen, 1);
-    } else {
-        char lhdr[28];
-        str_copy(lhdr, sizeof(lhdr), seq.strict_mode ? "STRICT " : "FREE ");
-        str_append(lhdr, sizeof(lhdr), "L");
-        str_append_int(lhdr, sizeof(lhdr), seq.active_layer + 1);
-        str_append(lhdr, sizeof(lhdr), "/4");
-        c.draw_text_right(312, 5, lhdr, seq.strict_mode ? kColCyan : kColGreen, 1);
+    c.draw_text(6, 5, l.title, kColCyan, 1, 20);
+    {
+        char stat[36];
+        fmt_int(stat, sizeof(stat), static_cast<int>(seq.studio_bpm + 0.5f));
+        str_append(stat, sizeof(stat), "B SW");
+        str_append_int(stat, sizeof(stat), static_cast<int>(seq.swing_pct + 0.5f));
+        str_append(stat, sizeof(stat), "% ");
+        if (seq.pad_fx_view) str_append(stat, sizeof(stat), "PADFX");
+        else if (seq.bass_16lvl) str_append(stat, sizeof(stat), "16LVL");
+        else if (seq.lofi_mode) str_append(stat, sizeof(stat), "12BIT");
+        else if (e.is_note_repeat_held()) {
+            str_append(stat, sizeof(stat), "NR");
+            str_append(stat, sizeof(stat), Engine::note_repeat_name(e.note_repeat_div()));
+        } else {
+            str_append(stat, sizeof(stat), sc >= 64 ? "4BAR" : "2BAR");
+        }
+        uint32_t scol = seq.pad_fx_view ? kColAmber : (seq.bass_16lvl ? kColGold : (seq.lofi_mode ? kColRed : kColGreen));
+        c.draw_text_right(314, 5, stat, scol, 1);
     }
 
-    // Active prompt or toast feedback banner
+    // LIVE PAD FX PERFORMANCE DECK VIEW (Fred Again / SP-404 style momentary performance!)
+    if (seq.pad_fx_view) {
+        c.fill_rect(6, 22, 308, 18, kColPanelHi);
+        c.draw_rect(6, 22, 308, 18, kColAmber);
+        if (e.active_pad_fx() != PadFxMode::None) {
+            char fxmsg[36] = "LIVE FX ACTIVE: ";
+            str_append(fxmsg, sizeof(fxmsg), Engine::pad_fx_name(e.active_pad_fx()));
+            c.draw_text_center(160, 27, fxmsg, kColGreen, 1);
+        } else {
+            c.draw_text_center(160, 27, "HOLD P1-P6 FOR LIVE FX  |  P9-P12 MUTE", kColAmber, 1);
+        }
+
+        struct FxTile { const char* pad; const char* name; const char* sub; uint32_t col; PadFxMode mode; };
+        const FxTile tiles[6] = {
+            {"P1", "1/8 STUTTER", "Beat repeat",  kColCyan,  PadFxMode::Repeat8},
+            {"P2", "1/16 ROLL",   "Tight roll",   kColCyan,  PadFxMode::Repeat16},
+            {"P3", "1/32 BUZZ",   "Trap buzz",    kColCyan,  PadFxMode::Repeat32},
+            {"P4", "TAPE STOP",   "Vinyl brake",  kColRed,   PadFxMode::TapeStop},
+            {"P5", "DUB THROW",   "Echo throw",   kColGreen, PadFxMode::DubThrow},
+            {"P6", "SP-1200",     "12-bit grit",  kColAmber, PadFxMode::Lofi12Bit},
+        };
+        for (int i = 0; i < 6; ++i) {
+            int col_i = i % 3;
+            int row_i = i / 3;
+            int tx = 8 + col_i * 103;
+            int ty = 46 + row_i * 56;
+            bool on = (e.active_pad_fx() == tiles[i].mode);
+            uint32_t bg = on ? (g_theme.is_light ? kColPanelHi : scale_col(tiles[i].col, 0.35f)) : kColPanel;
+            c.fill_rect(tx, ty, 98, 50, bg);
+            c.draw_rect(tx, ty, 98, 50, on ? kColText : tiles[i].col);
+            c.draw_text(tx + 5, ty + 5, tiles[i].pad, tiles[i].col, 1);
+            c.draw_text_center(tx + 49, ty + 19, tiles[i].name, on ? kColText : tiles[i].col, 1);
+            c.draw_text_center(tx + 49, ty + 34, tiles[i].sub, kColDim, 1);
+        }
+
+        // Mute Layer status strip (P9..P12)
+        for (int ly = 0; ly < 4; ++ly) {
+            int mx = 8 + ly * 77;
+            bool muted = seq.layer_muted[ly];
+            uint32_t lcol = to_col(Engine::builder_layer_color(l.sample_first, ly));
+            c.fill_rect(mx, 162, 73, 24, muted ? kColInset : kColPanelHi);
+            c.draw_rect(mx, 162, 73, 24, muted ? kColRed : lcol);
+            char ml[12] = "P";
+            str_append_int(ml, sizeof(ml), 9 + ly);
+            str_append(ml, sizeof(ml), muted ? " OFF" : " ON");
+            c.draw_text_center(mx + 36, 170, ml, muted ? kColRed : lcol, 1);
+        }
+
+        c.fill_rect(6, 192, 308, 24, kColPanel);
+        c.draw_rect(6, 192, 308, 24, kColBorder);
+        c.draw_text_center(160, 200, "K1:SWING  K2:SPACE  K3:FILTER  P13-16:CHORDS", kColDim, 1);
+        c.draw_softkeys("B1:MAP", "PADFX:EXIT", "B3:FINISH!");
+        return;
+    }
+
+    // Active prompt / Producer Mentor / Layer Ready banner
     bool layer_ready = (seq.phase == BuilderPhase::Recording && seq.strict_mode &&
                         e.builder_layer_recipe_complete(seq.active_layer));
     uint32_t banner_col = (seq.phase == BuilderPhase::MuteJam || layer_ready)
                               ? kColGreen
-                              : to_col(Engine::builder_layer_color(l.sample_first, seq.active_layer));
+                              : (seq.bass_16lvl ? kColGold : to_col(Engine::builder_layer_color(l.sample_first, seq.active_layer)));
     c.fill_rect(6, 22, 308, 20, kColPanelHi);
     c.draw_rect(6, 22, 308, 20, banner_col);
     if (seq.feedback_timer > 0.0f && seq.feedback_msg[0]) {
         c.draw_text_center(160, 28, seq.feedback_msg, kColGold, 1);
+    } else if (seq.bass_16lvl) {
+        c.draw_text_center(160, 28, "16-LVL BASS! GOLD=ROOT CYAN=5TH (16LVL:EXIT)", kColGold, 1);
     } else if (seq.phase == BuilderPhase::MuteJam) {
-        c.draw_text_center(160, 28, "TAP P9-P12 TO MUTE LAYERS! OTHER PADS LIVE!", kColGreen, 1);
+        c.draw_text_center(160, 28, "P9-P12 MUTE LAYERS! PAD FX: LIVE STUTTER!", kColGreen, 1);
     } else if (layer_ready) {
         const char* rmsg = (seq.active_layer + 1 < kSeqLayers)
             ? "LAYER COMPLETE! PRESS B3 -> NEXT LAYER"
             : "ALL 4 LAYERS COMPLETE! PRESS B3 -> MUTE JAM!";
         c.draw_text_center(160, 28, rmsg, kColGreen, 1);
+    } else if (!seq.strict_mode) {
+        // Real Producer Mentor craft goals (zero arcade score!)
+        static const char* kGoals[4] = {"BKB", "KICK", "DYN", "SWG"};
+        for (int g = 0; g < 4; ++g) {
+            bool done = (seq.mentor_mask & (1u << g)) != 0;
+            char gb[12] = "[";
+            str_append(gb, sizeof(gb), done ? "X] " : " ] ");
+            str_append(gb, sizeof(gb), kGoals[g]);
+            c.draw_text(14 + g * 76, 28, gb, done ? kColGreen : kColDim, 1);
+        }
     } else {
         c.draw_text_center(160, 28, Engine::builder_layer_prompt(l.sample_first, seq.active_layer), kColText, 1);
     }
 
-    int cur_step = (e.song_beat() >= 0.0f) ? (static_cast<int>(floorf_mq(e.song_beat() * 4.0f)) % kSeqSteps) : -1;
+    // Swing-aware playhead step & automatic 2-bar paging for 4-bar (64-step) sequences!
+    int cur_step = (seq.last_step >= 0 && seq.last_step < sc) ? seq.last_step : -1;
+    int page_offset = (sc > kSeqSteps && cur_step >= kSeqSteps) ? kSeqSteps : 0;
+    if (seq.edit_cursor >= kSeqSteps && sc > kSeqSteps) page_offset = kSeqSteps;
+
     const int gx0 = 76;
     const int step_w = 7;
 
@@ -1828,36 +1915,38 @@ void draw_layer_builder(Canvas& c, const Engine& e) {
         } else {
             char hcnt[12];
             fmt_int(hcnt, sizeof(hcnt), seq.layer_hits[ly]);
-            str_append(hcnt, sizeof(hcnt), " HIT");
+            str_append(hcnt, sizeof(hcnt), sc > kSeqSteps ? (page_offset ? " B3-4" : " B1-2") : " HIT");
             c.draw_text(10, ry + 17, hcnt, seq.layer_hits[ly] > 0 ? kColGreen : kColDim, 1);
         }
 
-        for (int s = 0; s < kSeqSteps; ++s) {
-            int sx = gx0 + s * step_w + (s / 4) * 2;
+        for (int s_vis = 0; s_vis < kSeqSteps; ++s_vis) {
+            int s = page_offset + s_vis;
+            int sx = gx0 + s_vis * step_w + (s_vis / 4) * 2;
             bool has_note = (seq.steps[ly][s] != 0);
             bool is_target = (seq.target_mask[ly][s] != 0);
             bool is_head = (s == cur_step);
 
-            uint32_t bg = (s % 4 == 0) ? kColHeader : kColInset;
+            uint32_t bg = (s_vis % 4 == 0) ? kColHeader : kColInset;
             if (is_head) bg = scale_col(kColCyan, 0.45f);
             c.fill_rect(sx, ry + 5, 5, 20, bg);
 
             if (has_note) {
+                // Velocity-scaled step bar height (ghost notes = short, accents = full tall!)
+                uint8_t v = (seq.step_vel[ly][s] >= 12) ? seq.step_vel[ly][s] : 108;
+                int bh = clampi(6 + (static_cast<int>(v) * 14) / 127, 6, 20);
+                int by = ry + 25 - bh;
                 uint32_t nc = muted ? scale_col(rcol, 0.30f) : (is_head ? kColText : rcol);
-                c.fill_rect(sx, ry + 5, 5, 20, nc);
-                // Mark off-recipe or wrong-chord hits in Strict mode with tiny bottom red dot
+                c.fill_rect(sx, by, 5, bh, nc);
                 if (seq.strict_mode && (!is_target || (seq.steps[ly][s] & seq.target_mask[ly][s]) == 0)) {
                     c.fill_rect(sx + 1, ry + 22, 3, 2, kColRed);
                 }
-            } else if (is_target) {
-                // Hollow dotted target pin so user sees classic recipe spots clearly!
+            } else if (is_target && seq.strict_mode) {
                 uint32_t tc = active ? kColText : scale_col(rcol, 0.55f);
                 c.draw_rect(sx, ry + 5, 5, 20, tc);
                 c.fill_rect(sx + 2, ry + 13, 1, 4, tc);
             }
 
-            if (active && seq.edit_cursor >= 0 && seq.edit_cursor < kSeqSteps && s == seq.edit_cursor) {
-                // Crisp bright cursor frame above & around Data Wheel selected step
+            if (active && seq.edit_cursor >= 0 && seq.edit_cursor < sc && s == seq.edit_cursor) {
                 c.fill_rect(sx, ry + 1, 5, 2, kColGold);
                 c.draw_rect(sx - 1, ry + 3, 7, 24, kColText);
                 c.fill_rect(sx, ry + 27, 5, 2, kColGold);
@@ -1865,14 +1954,14 @@ void draw_layer_builder(Canvas& c, const Engine& e) {
         }
     }
 
-    // Bottom info / MuteJam strip (w=308 -> max 48 chars)
+    // Bottom info / Studio controls legend
     c.fill_rect(6, 192, 308, 24, kColPanel);
     c.draw_rect(6, 192, 308, 24, kColBorder);
     if (seq.phase == BuilderPhase::MuteJam) {
-        c.draw_text_center(160, 200, "[P9:L1] [P10:L2] [P11:L3] [P12:L4] MUTE", kColText, 1);
+        c.draw_text_center(160, 200, "P9-P12:MUTE  PADFX:STUTTER  KNOBFX:12BIT", kColText, 1);
         c.draw_softkeys("B1:EDIT LYR", "B2:ALL ON", "B3:FINISH!");
     } else {
-        c.draw_text_center(160, 200, "WHEEL:STEP  PUSH:DEL  ERASE:UNDO  MUTE:JAM", kColDim, 1);
+        c.draw_text_center(160, 200, "K1:SWING K2:SPACE PADFX 16LVL NR SHF+P3:4BAR", kColDim, 1);
         const char* b3 = (seq.active_layer + 1 < kSeqLayers) ? "B3:NEXT LYR" : "B3:MUTE JAM!";
         c.draw_softkeys("B1:MAP", "B2:UNDO/CLR", b3);
     }
@@ -2645,7 +2734,32 @@ void draw_chop_lab(Canvas& c, const Engine& e) {
             for (int dy = 56; dy < 140; dy += 4) c.put_pixel(tgx, dy, kColCyan);
         }
 
-        if (pk && pk->valid) {
+        // Sample-accurate raw waveform zoom (renders true audio cycles & zero-crossings!)
+        const SampleSlot& src_ss = e.audio().slot_info(cl.source_slot);
+        if (src_ss.loaded && src_ss.length > 0) {
+            float sr_ms = static_cast<float>(kSampleRate) * 0.001f;
+            for (int px = 0; px < 300; ++px) {
+                float t0_ms = win_start + (static_cast<float>(px) / 300.0f) * (win_end - win_start);
+                float t1_ms = win_start + (static_cast<float>(px + 1) / 300.0f) * (win_end - win_start);
+                uint32_t f0 = static_cast<uint32_t>(clampf(t0_ms, 0.0f, total_ms) * sr_ms);
+                uint32_t f1 = static_cast<uint32_t>(clampf(t1_ms, 0.0f, total_ms) * sr_ms);
+                if (f1 <= f0) f1 = f0 + 1;
+                if (f1 > src_ss.length) f1 = src_ss.length;
+                int32_t lo = 32767, hi = -32768;
+                uint32_t stride = (f1 - f0 > 48u) ? ((f1 - f0) / 48u) : 1u;
+                for (uint32_t f = f0; f < f1; f += stride) {
+                    int32_t sv = e.audio().raw_sample(cl.source_slot, f);
+                    if (sv < lo) lo = sv;
+                    if (sv > hi) hi = sv;
+                }
+                if (hi < lo) { lo = 0; hi = 0; }
+                int yt = mid_y - clampi((hi * 40) / 32768, -40, 40);
+                int yb = mid_y - clampi((lo * 40) / 32768, -40, 40);
+                if (yb < yt) yb = yt;
+                bool in_slice = (t0_ms >= marker_ms && t0_ms <= end_ms);
+                c.fill_rect(10 + px, yt, 1, yb - yt + 1, in_slice ? kColCyan : kColDim);
+            }
+        } else if (pk && pk->valid) {
             for (int px = 0; px < 300; ++px) {
                 float t_ms = win_start + (static_cast<float>(px) / 299.0f) * (win_end - win_start);
                 float fbin = clampf((t_ms / total_ms) * static_cast<float>(kPeakBins - 1),
@@ -2731,8 +2845,8 @@ void draw_chop_lab(Canvas& c, const Engine& e) {
         c.draw_text_center(47, 163, "A:CLEAN", !cl.ab_sloppy_mode ? kColGreen : kColDim, 1);
 
         c.fill_rect(85, 161, 58, 11, cl.ab_sloppy_mode ? kColPanelHi : kColInset);
-        c.draw_rect(85, 161, 58, 11, cl.ab_sloppy_mode ? kColRed : kColBorder);
-        c.draw_text_center(114, 163, "B:SLOPPY", cl.ab_sloppy_mode ? kColRed : kColDim, 1);
+        c.draw_rect(85, 161, 58, 11, cl.ab_sloppy_mode ? kColAmber : kColBorder);
+        c.draw_text_center(114, 163, "B:YOURS", cl.ab_sloppy_mode ? kColAmber : kColDim, 1);
 
         if (sdef && sdef->label[0]) {
             char slbl[24] = "SLICE: ";
@@ -3359,7 +3473,7 @@ void draw_results(Canvas& c, const Engine& e) {
 void draw_help(Canvas& c, const Engine& e) {
     c.fill_rect(0, 0, kScreenW, 22, kColHeader);
     c.fill_rect(0, 21, kScreenW, 1, kColBorder);
-    c.draw_text_center(160, 7, "MPC QUEST v0.5 GUIDE", kColCyan, 1);
+    c.draw_text_center(160, 7, "MPC QUEST v0.7 GUIDE", kColCyan, 1);
 
     char lline[48] = "PAD LAYOUT: ";
     str_append(lline, sizeof(lline), e.layout_name());

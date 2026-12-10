@@ -41,6 +41,14 @@ void AudioEngine::init() {
     mem_zero(slots_, sizeof(slots_));
     mem_zero(slot_peaks_, sizeof(slot_peaks_));
     mem_zero(voices_, sizeof(voices_));
+    mem_zero(rev_buf0_, sizeof(rev_buf0_));
+    mem_zero(rev_buf1_, sizeof(rev_buf1_));
+    mem_zero(rev_buf2_, sizeof(rev_buf2_));
+    mem_zero(rev_buf3_, sizeof(rev_buf3_));
+    mem_zero(dly_buf_l_, sizeof(dly_buf_l_));
+    mem_zero(dly_buf_r_, sizeof(dly_buf_r_));
+    mem_zero(fx_ring_l_, sizeof(fx_ring_l_));
+    mem_zero(fx_ring_r_, sizeof(fx_ring_r_));
     pool_used_ = 0;
     q_head_.store_relaxed(0);
     q_tail_.store_relaxed(0);
@@ -53,10 +61,29 @@ void AudioEngine::init() {
     sm_hpf_ = 0.0f;
     sm_pan_ = 0.0f;
     sm_slicer_depth_ = 0.0f;
+    sm_rev_ = 0.22f;
+    sm_dly_ = 0.0f;
+    sm_lofi_ = 0.0f;
     svf_lp_ic1_l_ = svf_lp_ic2_l_ = svf_lp_ic1_r_ = svf_lp_ic2_r_ = 0.0f;
     svf_hp_ic1_l_ = svf_hp_ic2_l_ = svf_hp_ic1_r_ = svf_hp_ic2_r_ = 0.0f;
     slicer_phase_ = 0.0f;
     slicer_env_ = 1.0f;
+    sc_env_ = 0.0f;
+    comp_env_ = 0.0f;
+    lofi_hold_l_ = lofi_hold_r_ = 0.0f;
+    lofi_cnt_ = 0;
+    rev_i0_ = rev_i1_ = rev_i2_ = rev_i3_ = 0;
+    rev_lp0_ = rev_lp1_ = rev_lp2_ = rev_lp3_ = 0.0f;
+    dly_wr_ = 0;
+    dly_lp_l_ = dly_lp_r_ = 0.0f;
+    fx_wr_ = 0;
+    active_fx_ = PadFxMode::None;
+    repeat_start_ = 0;
+    repeat_len_ = 5512;
+    repeat_pos_ = 0;
+    tape_read_ = 0.0f;
+    tape_speed_ = 1.0f;
+    fx_wet_env_ = 0.0f;
     generate_click_samples();
 }
 
@@ -67,15 +94,30 @@ void AudioEngine::reset_fx() {
     master_pan_.store(0.0f);
     slicer_rate_hz_.store(4.0f);
     slicer_depth_.store(0.0f);
+    reverb_mix_.store(0.22f);
+    delay_mix_.store(0.0f);
+    lofi_amt_.store(0.0f);
+    fx_bpm_.store(100.0f);
+    pad_fx_mode_.store_relaxed(static_cast<uint32_t>(PadFxMode::None));
 }
 
 void AudioEngine::reset_samples() {
     for (int i = 0; i < kMaxVoices; ++i) voices_[i].active = false;
     mem_zero(slots_, sizeof(slots_));
     mem_zero(slot_peaks_, sizeof(slot_peaks_));
+    mem_zero(rev_buf0_, sizeof(rev_buf0_));
+    mem_zero(rev_buf1_, sizeof(rev_buf1_));
+    mem_zero(rev_buf2_, sizeof(rev_buf2_));
+    mem_zero(rev_buf3_, sizeof(rev_buf3_));
+    mem_zero(dly_buf_l_, sizeof(dly_buf_l_));
+    mem_zero(dly_buf_r_, sizeof(dly_buf_r_));
     pool_used_ = 0;
     svf_lp_ic1_l_ = svf_lp_ic2_l_ = svf_lp_ic1_r_ = svf_lp_ic2_r_ = 0.0f;
     svf_hp_ic1_l_ = svf_hp_ic2_l_ = svf_hp_ic1_r_ = svf_hp_ic2_r_ = 0.0f;
+    rev_lp0_ = rev_lp1_ = rev_lp2_ = rev_lp3_ = 0.0f;
+    dly_lp_l_ = dly_lp_r_ = 0.0f;
+    sc_env_ = 0.0f;
+    comp_env_ = 0.0f;
     generate_click_samples();
 }
 
@@ -192,7 +234,7 @@ bool AudioEngine::load_wav(int slot, const uint8_t* data, size_t size) {
         } else if (cid[0] == 'd' && cid[1] == 'a' && cid[2] == 't' && cid[3] == 'a') {
             pcm_data = data + pos;
             pcm_bytes = csize;
-            break;
+            if (sr > 0) break;
         }
         size_t step = csize + (csize & 1u);
         if (step > size - pos) break;
@@ -213,7 +255,7 @@ bool AudioEngine::load_wav(int slot, const uint8_t* data, size_t size) {
     uint32_t src_frames = static_cast<uint32_t>(pcm_bytes / frame_bytes);
     if (src_frames == 0) return false;
 
-    uint32_t max_dst_frames = static_cast<uint32_t>(kSampleRate * 6);
+    uint32_t max_dst_frames = static_cast<uint32_t>(kSampleRate * 12);
     double ratio = static_cast<double>(sr) / static_cast<double>(kSampleRate);
     uint32_t dst_frames = static_cast<uint32_t>(static_cast<double>(src_frames) / ratio);
     if (dst_frames == 0) dst_frames = 1;
@@ -416,12 +458,17 @@ void AudioEngine::trigger_pad_ex(int slot, float velocity_0_1, float pad_gain, f
     uint32_t next = (h + 1u) & kQueueMask;
     if (next == q_tail_.load_acquire()) return;
 
+    float v = clampf(velocity_0_1, 0.04f, 1.0f);
+    // Natural MPC logarithmic/quadratic velocity curve: ghost notes sit warm & tucked!
+    float vel_curve = 0.05f + 0.95f * v * (0.35f + 0.65f * v);
+
     TriggerCmd cmd;
     cmd.kind = 0;
     cmd.slot = static_cast<uint8_t>(slot);
     cmd.choke_group = choke_group;
     cmd.declick = declick ? 1 : 0;
-    cmd.gain = clampf(velocity_0_1, 0.12f, 1.0f) * clampf(pad_gain, 0.0f, 2.0f);
+    cmd.velocity = v;
+    cmd.gain = vel_curve * clampf(pad_gain, 0.0f, 2.0f);
     cmd.pan = clampf(pan, -1.0f, 1.0f);
     cmd.playback_rate = clampf(playback_rate, 0.125f, 8.0f);
     cmd.start_frame = start_frame;
@@ -440,6 +487,7 @@ void AudioEngine::trigger_click(bool accent, float gain) {
     cmd.slot = accent ? 1 : 0;
     cmd.choke_group = -1;
     cmd.declick = 0;
+    cmd.velocity = 1.0f;
     cmd.gain = clampf(gain, 0.0f, 1.5f);
     cmd.pan = 0.0f;
     cmd.playback_rate = 1.0f;
@@ -471,6 +519,18 @@ void AudioEngine::set_slicer(float rate_hz, float depth_0_1) {
     slicer_depth_.store(clampf(depth_0_1, 0.0f, 1.0f));
 }
 
+void AudioEngine::set_studio_fx(float reverb_0_1, float delay_0_1, float lofi_0_1, float bpm) {
+    reverb_mix_.store(clampf(reverb_0_1, 0.0f, 1.0f));
+    delay_mix_.store(clampf(delay_0_1, 0.0f, 1.0f));
+    lofi_amt_.store(clampf(lofi_0_1, 0.0f, 1.0f));
+    fx_bpm_.store(clampf(bpm, 40.0f, 220.0f));
+}
+
+void AudioEngine::set_pad_fx(PadFxMode mode, float bpm) {
+    fx_bpm_.store(clampf(bpm, 40.0f, 220.0f));
+    pad_fx_mode_.store_release(static_cast<uint32_t>(mode));
+}
+
 void AudioEngine::drain_triggers() {
     uint32_t t = q_tail_.load_relaxed();
     uint32_t h = q_head_.load_acquire();
@@ -495,25 +555,36 @@ void AudioEngine::drain_triggers() {
         uint32_t reg_len = ef - sf;
         float rate = (cmd.kind == 0) ? clampf(cmd.playback_rate, 0.125f, 8.0f) : 1.0f;
 
+        // Always-on 3ms zero-click choke fade-out (eliminates ALL hat/chord/loop clicks!)
+        constexpr uint16_t kChokeFadeFrames = 132;
         if (cmd.kind == 0 && cmd.choke_group >= 0) {
             for (int i = 0; i < kMaxVoices; ++i) {
-                if (voices_[i].active && voices_[i].choke_group == cmd.choke_group) {
-                    if (voices_[i].rel_src_frames > 0.0f) {
-                        uint32_t fade_end = voices_[i].pos_int + static_cast<uint32_t>(132.0f * voices_[i].playback_rate);
-                        if (fade_end < voices_[i].end_frame) voices_[i].end_frame = fade_end;
-                        voices_[i].choke_group = -1;
-                    } else {
-                        voices_[i].active = false;
-                    }
+                if (voices_[i].active && voices_[i].choke_group == cmd.choke_group && voices_[i].choke_rem == 0) {
+                    voices_[i].choke_rem = kChokeFadeFrames;
+                    voices_[i].inv_choke_total = 1.0f / static_cast<float>(kChokeFadeFrames);
+                    voices_[i].choke_group = -1;
                 }
             }
         }
 
+        // Priority voice allocator: protect backing loops (slot >= 20) & prefer already-choking voices
         int chosen = -1;
         uint32_t max_played = 0;
         for (int i = 0; i < kMaxVoices; ++i) {
             if (!voices_[i].active) { chosen = i; break; }
-            if (voices_[i].frames_played >= max_played) { max_played = voices_[i].frames_played; chosen = i; }
+        }
+        if (chosen < 0) {
+            // Prefer stealing an already-choking voice
+            for (int i = 0; i < kMaxVoices; ++i) {
+                if (voices_[i].choke_rem > 0) { chosen = i; break; }
+            }
+        }
+        if (chosen < 0) {
+            // Steal oldest non-backing voice first
+            for (int i = 0; i < kMaxVoices; ++i) {
+                if (voices_[i].bus == 2 && voices_[i].slot >= 20) continue;
+                if (voices_[i].frames_played >= max_played) { max_played = voices_[i].frames_played; chosen = i; }
+            }
         }
         if (chosen < 0) chosen = 0;
 
@@ -522,16 +593,56 @@ void AudioEngine::drain_triggers() {
         vc.active = true;
         vc.slot = cmd.slot;
         vc.choke_group = (cmd.kind == 0) ? cmd.choke_group : -1;
+
+        // Assign 3-Bus routing & musical reverb/delay sends!
+        if (cmd.kind == 1) {
+            vc.bus = 1;
+            vc.rev_send = 0.0f;
+            vc.dly_send = 0.0f;
+        } else if (cmd.slot == 0 || cmd.slot == 4) {
+            // Kick / 808: dry, tight low-end + triggers gentle sidechain pump on melodic bus!
+            vc.bus = 0;
+            vc.rev_send = 0.0f;
+            vc.dly_send = 0.0f;
+            if (cmd.velocity > 0.35f) {
+                sc_env_ = clampf(sc_env_ + cmd.velocity * 0.95f, 0.0f, 1.0f);
+            }
+        } else if (cmd.slot < 12) {
+            // Snares, claps, hats, toms, rimshot, perc
+            vc.bus = 1;
+            bool is_hat = (cmd.slot == 2 || cmd.slot == 3 || cmd.slot == 6);
+            vc.rev_send = is_hat ? 0.09f : 0.28f;
+            vc.dly_send = (cmd.slot == 1 || cmd.slot == 5 || cmd.slot == 9) ? 0.14f : 0.04f;
+        } else if (cmd.slot >= 16 && cmd.slot <= 19) {
+            // Bass notes: dry low-end, mono punch
+            vc.bus = 1;
+            vc.rev_send = 0.03f;
+            vc.dly_send = 0.0f;
+        } else {
+            // Chords (12..15) & Loops (20..23): melodic bus with lush space & sidechain breath
+            vc.bus = 2;
+            vc.rev_send = (cmd.slot >= 20) ? 0.16f : 0.34f;
+            vc.dly_send = (cmd.slot >= 20) ? 0.12f : 0.28f;
+        }
+
         vc.offset = slot->offset;
         vc.end_frame = ef;
         vc.pos_int = sf;
         vc.frames_played = 0;
         vc.pos_frac = 0.0f;
         vc.playback_rate = rate;
-        vc.gain_l = cmd.gain * cosf_mq(angle) * 1.25f;
-        vc.gain_r = cmd.gain * sinf_mq(angle) * 1.25f;
+        vc.gain_l = cmd.gain * cosf_mq(angle) * 1.12f;
+        vc.gain_r = cmd.gain * sinf_mq(angle) * 1.12f;
+        // Per-voice velocity-to-LPF brightness (soft hits sound warm/tucked, hard hits crack bright!)
+        vc.vel_lp_alpha = (cmd.kind == 0 && cmd.velocity < 0.86f)
+            ? clampf(0.24f + cmd.velocity * 0.88f, 0.24f, 1.0f)
+            : 1.0f;
+        vc.lp_state = 0.0f;
+        vc.choke_rem = 0;
+        vc.inv_choke_total = 0.0f;
+
         if (cmd.kind == 0 && cmd.declick != 0) {
-            constexpr uint16_t kDeclickFrames = 132; // ~3 ms at 44.1 kHz
+            constexpr uint16_t kDeclickFrames = 132;
             uint32_t max_half_out = static_cast<uint32_t>(static_cast<float>(reg_len) / (2.0f * rate));
             vc.atk_frames = (kDeclickFrames <= max_half_out)
                 ? kDeclickFrames : static_cast<uint16_t>(max_half_out);
@@ -572,28 +683,95 @@ void AudioEngine::render(float* out_l, float* out_r, int frames) {
     float tgt_pan = master_pan_.load();
     float rate_hz = slicer_rate_hz_.load();
     float tgt_depth = slicer_depth_.load();
+    float tgt_rev = reverb_mix_.load();
+    float tgt_dly = delay_mix_.load();
+    float tgt_lofi = lofi_amt_.load();
+    float bpm = fx_bpm_.load();
+    if (bpm < 40.0f) bpm = 100.0f;
+
+    PadFxMode req_fx = static_cast<PadFxMode>(pad_fx_mode_.load_acquire());
+    if (req_fx != active_fx_) {
+        active_fx_ = req_fx;
+        float spb = 60.0f / bpm;
+        if (req_fx == PadFxMode::Repeat8 || req_fx == PadFxMode::Repeat16 || req_fx == PadFxMode::Repeat32) {
+            float div = (req_fx == PadFxMode::Repeat8) ? 0.5f : (req_fx == PadFxMode::Repeat16 ? 0.25f : 0.125f);
+            uint32_t rlen = static_cast<uint32_t>(spb * div * static_cast<float>(kSampleRate));
+            if (rlen < 512u) rlen = 512u;
+            if (rlen > kFxRingCap - 64u) rlen = kFxRingCap - 64u;
+            repeat_len_ = rlen;
+            repeat_start_ = (fx_wr_ + kFxRingCap - rlen) & kFxRingMask;
+            repeat_pos_ = 0;
+        } else if (req_fx == PadFxMode::TapeStop) {
+            tape_read_ = static_cast<float>((fx_wr_ + kFxRingCap - 2u) & kFxRingMask);
+            tape_speed_ = 1.0f;
+        }
+    }
+
+    if (active_fx_ == PadFxMode::DubThrow) {
+        tgt_dly = clampf(tgt_dly + 0.58f, 0.0f, 0.85f);
+    } else if (active_fx_ == PadFxMode::Lofi12Bit) {
+        tgt_lofi = 1.0f;
+    }
+
+    // Dotted-8th tempo-synced ping-pong delay tap length
+    uint32_t dly_samples_l = static_cast<uint32_t>((60.0f / bpm) * 0.75f * static_cast<float>(kSampleRate));
+    if (dly_samples_l < 1024u) dly_samples_l = 1024u;
+    if (dly_samples_l >= kDelayCap - 4u) dly_samples_l = kDelayCap - 4u;
+    uint32_t dly_samples_r = (dly_samples_l * 2u) / 3u; // Classic stereo ping-pong rhythmic offset!
 
     const float phase_inc = rate_hz / static_cast<float>(kSampleRate);
+    const bool dub_throw = (active_fx_ == PadFxMode::DubThrow);
+    const float dly_fb = dub_throw ? 0.68f : 0.42f;
 
     for (int i = 0; i < frames; ++i) {
-        // Smooth parameters per-sample to eliminate clicks & zipper noise
         sm_lpf_ += 0.0028f * (tgt_lpf - sm_lpf_);
         sm_reso_ += 0.0028f * (tgt_reso - sm_reso_);
         sm_hpf_ += 0.0028f * (tgt_hpf - sm_hpf_);
         sm_pan_ += 0.0028f * (tgt_pan - sm_pan_);
         sm_slicer_depth_ += 0.0040f * (tgt_depth - sm_slicer_depth_);
+        sm_rev_ += 0.0025f * (tgt_rev - sm_rev_);
+        sm_dly_ += 0.0025f * (tgt_dly - sm_dly_);
+        sm_lofi_ += 0.0040f * (tgt_lofi - sm_lofi_);
 
-        float mix_l = 0.0f;
-        float mix_r = 0.0f;
+        // Smooth ~95ms sidechain recovery
+        sc_env_ *= 0.99974f;
+        float sc_duck = 1.0f - sc_env_ * 0.25f;
+
+        float drum_l = 0.0f, drum_r = 0.0f;
+        float mel_l = 0.0f, mel_r = 0.0f;
+        float rev_in_l = 0.0f, rev_in_r = 0.0f;
+        float dly_in_l = 0.0f, dly_in_r = 0.0f;
 
         for (int v = 0; v < kMaxVoices; ++v) {
             Voice& vc = voices_[v];
             if (!vc.active) continue;
+
             uint32_t i0 = vc.pos_int;
-            uint32_t i1 = (i0 + 1u < vc.end_frame) ? (i0 + 1u) : i0;
-            float s0 = static_cast<float>(sample_pool_[vc.offset + i0]);
-            float s1 = static_cast<float>(sample_pool_[vc.offset + i1]);
-            float s = (s0 + (s1 - s0) * vc.pos_frac) * (1.0f / 32768.0f);
+            float s = 0.0f;
+            if (vc.playback_rate == 1.0f && vc.pos_frac < 0.001f) {
+                s = static_cast<float>(sample_pool_[vc.offset + i0]) * (1.0f / 32768.0f);
+            } else {
+                // 4-point Cubic Hermite interpolation (dramatically reduces Scale Lab / pitch aliasing!)
+                uint32_t im1 = (i0 > 0u) ? (i0 - 1u) : 0u;
+                uint32_t i1 = (i0 + 1u < vc.end_frame) ? (i0 + 1u) : (vc.end_frame - 1u);
+                uint32_t i2 = (i0 + 2u < vc.end_frame) ? (i0 + 2u) : (vc.end_frame - 1u);
+                float y0 = static_cast<float>(sample_pool_[vc.offset + im1]);
+                float y1 = static_cast<float>(sample_pool_[vc.offset + i0]);
+                float y2 = static_cast<float>(sample_pool_[vc.offset + i1]);
+                float y3 = static_cast<float>(sample_pool_[vc.offset + i2]);
+                float t = vc.pos_frac;
+                float c0 = y1;
+                float c1 = 0.5f * (y2 - y0);
+                float c2 = y0 - 2.5f * y1 + 2.0f * y2 - 0.5f * y3;
+                float c3 = 0.5f * (y3 - y0) + 1.5f * (y1 - y2);
+                s = (((c3 * t + c2) * t + c1) * t + c0) * (1.0f / 32768.0f);
+            }
+
+            // Per-voice velocity-to-LPF tone shaping (soft taps sound warm & natural!)
+            if (vc.vel_lp_alpha < 0.99f) {
+                vc.lp_state += vc.vel_lp_alpha * (s - vc.lp_state);
+                s = vc.lp_state;
+            }
 
             if (vc.atk_frames > 0 && vc.frames_played < vc.atk_frames) {
                 s *= static_cast<float>(vc.frames_played) * vc.inv_atk_frames;
@@ -604,11 +782,33 @@ void AudioEngine::render(float* out_l, float* out_r, int frames) {
                     s *= clampf(rem * vc.inv_rel_src_frames, 0.0f, 1.0f);
                 }
             }
+            if (vc.choke_rem > 0) {
+                s *= static_cast<float>(vc.choke_rem) * vc.inv_choke_total;
+                vc.choke_rem--;
+                if (vc.choke_rem == 0) {
+                    vc.active = false;
+                }
+            }
 
-            mix_l += s * vc.gain_l;
-            mix_r += s * vc.gain_r;
+            float vl = s * vc.gain_l;
+            float vr = s * vc.gain_r;
+            if (vc.bus == 2) {
+                mel_l += vl;
+                mel_r += vr;
+            } else {
+                drum_l += vl;
+                drum_r += vr;
+            }
+            if (vc.rev_send > 0.0f) {
+                rev_in_l += vl * vc.rev_send;
+                rev_in_r += vr * vc.rev_send;
+            }
+            if (vc.dly_send > 0.0f) {
+                dly_in_l += vl * vc.dly_send;
+                dly_in_r += vr * vc.dly_send;
+            }
+
             vc.frames_played++;
-
             float next_frac = vc.pos_frac + vc.playback_rate;
             uint32_t adv = static_cast<uint32_t>(next_frac);
             vc.pos_int += adv;
@@ -616,12 +816,102 @@ void AudioEngine::render(float* out_l, float* out_r, int frames) {
             if (vc.pos_int >= vc.end_frame) vc.active = false;
         }
 
-        // 1. Smoothed Cytomic Low-Pass SVF (musical headroom for high resonance)
-        if (sm_lpf_ < 0.992f || sm_reso_ > 0.22f) {
-            float freq = 130.0f * expf_mq(sm_lpf_ * 4.95f); // 130 Hz .. ~18.4 kHz
+        // Sum 3-Bus Mix: Dry Punchy Drums + Sidechain-Breathing Melodic Bus
+        float mix_l = drum_l + mel_l * sc_duck;
+        float mix_r = drum_r + mel_r * sc_duck;
+
+        // Stereo 4-Tap Hadamard FDN Plate/Room Reverb (zero metallic ringing, ~33 KB .bss!)
+        if (sm_rev_ > 0.005f) {
+            float d0 = rev_buf0_[rev_i0_];
+            float d1 = rev_buf1_[rev_i1_];
+            float d2 = rev_buf2_[rev_i2_];
+            float d3 = rev_buf3_[rev_i3_];
+            // Warm studio high-frequency damping (~5 kHz)
+            rev_lp0_ += 0.42f * (d0 - rev_lp0_);
+            rev_lp1_ += 0.42f * (d1 - rev_lp1_);
+            rev_lp2_ += 0.42f * (d2 - rev_lp2_);
+            rev_lp3_ += 0.42f * (d3 - rev_lp3_);
+            // Orthogonal Hadamard mixing matrix (unitary energy-preserving!)
+            float s0 = 0.5f * (rev_lp0_ + rev_lp1_ + rev_lp2_ + rev_lp3_);
+            float s1 = 0.5f * (rev_lp0_ - rev_lp1_ + rev_lp2_ - rev_lp3_);
+            float s2 = 0.5f * (rev_lp0_ + rev_lp1_ - rev_lp2_ - rev_lp3_);
+            float s3 = 0.5f * (rev_lp0_ - rev_lp1_ - rev_lp2_ + rev_lp3_);
+            constexpr float kRevFb = 0.64f;
+            rev_buf0_[rev_i0_] = rev_in_l + s0 * kRevFb;
+            rev_buf1_[rev_i1_] = rev_in_r + s1 * kRevFb;
+            rev_buf2_[rev_i2_] = rev_in_l * 0.7f - rev_in_r * 0.3f + s2 * kRevFb;
+            rev_buf3_[rev_i3_] = rev_in_r * 0.7f - rev_in_l * 0.3f + s3 * kRevFb;
+            if (++rev_i0_ >= kRevL0) rev_i0_ = 0;
+            if (++rev_i1_ >= kRevL1) rev_i1_ = 0;
+            if (++rev_i2_ >= kRevL2) rev_i2_ = 0;
+            if (++rev_i3_ >= kRevL3) rev_i3_ = 0;
+            mix_l += (d0 + d2) * 0.55f * sm_rev_;
+            mix_r += (d1 + d3) * 0.55f * sm_rev_;
+        }
+
+        // Tempo-Synced Stereo Ping-Pong Tape Dub Delay
+        if (sm_dly_ > 0.005f || dub_throw) {
+            uint32_t rd_l = (dly_wr_ + kDelayCap - dly_samples_l) % kDelayCap;
+            uint32_t rd_r = (dly_wr_ + kDelayCap - dly_samples_r) % kDelayCap;
+            float tap_l = dly_buf_l_[rd_l];
+            float tap_r = dly_buf_r_[rd_r];
+            dly_lp_l_ += 0.34f * (tap_l - dly_lp_l_);
+            dly_lp_r_ += 0.34f * (tap_r - dly_lp_r_);
+            float in_l = dub_throw ? (mix_l * 0.55f) : dly_in_l;
+            float in_r = dub_throw ? (mix_r * 0.55f) : dly_in_r;
+            dly_buf_l_[dly_wr_] = tanhf_mq(in_l + dly_lp_r_ * dly_fb);
+            dly_buf_r_[dly_wr_] = tanhf_mq(in_r + dly_lp_l_ * dly_fb);
+            if (++dly_wr_ >= kDelayCap) dly_wr_ = 0;
+            mix_l += tap_l * sm_dly_;
+            mix_r += tap_r * sm_dly_;
+        } else {
+            dly_buf_l_[dly_wr_] = 0.0f;
+            dly_buf_r_[dly_wr_] = 0.0f;
+            if (++dly_wr_ >= kDelayCap) dly_wr_ = 0;
+        }
+
+        // Live Performance PAD FX Ring Buffer (Beat Repeat Stutter & SP-404 Vinyl Tape Stop!)
+        fx_ring_l_[fx_wr_] = mix_l;
+        fx_ring_r_[fx_wr_] = mix_r;
+        fx_wr_ = (fx_wr_ + 1u) & kFxRingMask;
+
+        if (active_fx_ == PadFxMode::Repeat8 || active_fx_ == PadFxMode::Repeat16 || active_fx_ == PadFxMode::Repeat32) {
+            uint32_t ridx = (repeat_start_ + repeat_pos_) & kFxRingMask;
+            float fx_l = fx_ring_l_[ridx];
+            float fx_r = fx_ring_r_[ridx];
+            // 3ms crossfade at repeat loop wrap so Beat Repeat never clicks!
+            float edge = 1.0f;
+            if (repeat_pos_ < 64u) edge = static_cast<float>(repeat_pos_) * (1.0f / 64.0f);
+            else if (repeat_pos_ + 64u > repeat_len_) edge = static_cast<float>(repeat_len_ - repeat_pos_) * (1.0f / 64.0f);
+            fx_wet_env_ += 0.02f * (1.0f - fx_wet_env_);
+            mix_l = mix_l * (1.0f - fx_wet_env_) + (fx_l * edge) * fx_wet_env_;
+            mix_r = mix_r * (1.0f - fx_wet_env_) + (fx_r * edge) * fx_wet_env_;
+            repeat_pos_++;
+            if (repeat_pos_ >= repeat_len_) repeat_pos_ = 0;
+        } else if (active_fx_ == PadFxMode::TapeStop) {
+            tape_speed_ *= 0.99982f; // Exponential vinyl brake (~380 ms to full stop!)
+            if (tape_speed_ < 0.008f) tape_speed_ = 0.0f;
+            uint32_t p0 = static_cast<uint32_t>(tape_read_) & kFxRingMask;
+            uint32_t p1 = (p0 + 1u) & kFxRingMask;
+            float frac = tape_read_ - floorf_mq(tape_read_);
+            float tl = fx_ring_l_[p0] + (fx_ring_l_[p1] - fx_ring_l_[p0]) * frac;
+            float tr = fx_ring_r_[p0] + (fx_ring_r_[p1] - fx_ring_r_[p0]) * frac;
+            float amp = clampf(tape_speed_ * 5.0f, 0.0f, 1.0f);
+            mix_l = tl * amp;
+            mix_r = tr * amp;
+            tape_read_ += tape_speed_;
+            if (tape_read_ >= static_cast<float>(kFxRingCap)) tape_read_ -= static_cast<float>(kFxRingCap);
+        } else if (fx_wet_env_ > 0.001f) {
+            fx_wet_env_ *= 0.985f;
+        }
+
+        // 1. Smoothed Cytomic Low-Pass SVF (smooth bypass blend + saturated dual integrators!)
+        float lpf_wet = clampf((1.0f - sm_lpf_) * 25.0f + (sm_reso_ - 0.20f) * 8.0f, 0.0f, 1.0f);
+        if (lpf_wet > 0.001f) {
+            float freq = 130.0f * expf_mq(sm_lpf_ * 4.95f);
             freq = clampf(freq, 110.0f, 18500.0f);
             float g = tanf_mq(kPi * freq / static_cast<float>(kSampleRate));
-            float k = 2.0f - 1.84f * sm_reso_;
+            float k = 2.0f - 1.80f * sm_reso_;
             float a1 = 1.0f / (1.0f + g * (g + k));
             float a2 = g * a1;
             float a3 = g * a2;
@@ -631,16 +921,16 @@ void AudioEngine::render(float* out_l, float* out_r, int frames) {
             float v1_l = a1 * svf_lp_ic1_l_ + a2 * v3_l;
             float v2_l = svf_lp_ic2_l_ + a2 * svf_lp_ic1_l_ + a3 * v3_l;
             svf_lp_ic1_l_ = tanhf_mq(2.0f * v1_l - svf_lp_ic1_l_);
-            svf_lp_ic2_l_ = 2.0f * v2_l - svf_lp_ic2_l_;
-            mix_l = v2_l * 1.25f;
+            svf_lp_ic2_l_ = tanhf_mq(2.0f * v2_l - svf_lp_ic2_l_);
+            mix_l = mix_l * (1.0f - lpf_wet) + (v2_l * 1.25f) * lpf_wet;
 
             float in_r = mix_r * 0.78f;
             float v3_r = in_r - svf_lp_ic2_r_;
             float v1_r = a1 * svf_lp_ic1_r_ + a2 * v3_r;
             float v2_r = svf_lp_ic2_r_ + a2 * svf_lp_ic1_r_ + a3 * v3_r;
             svf_lp_ic1_r_ = tanhf_mq(2.0f * v1_r - svf_lp_ic1_r_);
-            svf_lp_ic2_r_ = 2.0f * v2_r - svf_lp_ic2_r_;
-            mix_r = v2_r * 1.25f;
+            svf_lp_ic2_r_ = tanhf_mq(2.0f * v2_r - svf_lp_ic2_r_);
+            mix_r = mix_r * (1.0f - lpf_wet) + (v2_r * 1.25f) * lpf_wet;
         } else {
             svf_lp_ic1_l_ *= 0.99f; svf_lp_ic2_l_ *= 0.99f;
             svf_lp_ic1_r_ *= 0.99f; svf_lp_ic2_r_ *= 0.99f;
@@ -648,7 +938,7 @@ void AudioEngine::render(float* out_l, float* out_r, int frames) {
 
         // 2. Smoothed High-Pass SVF (for subtractive mixing / DJ buildup)
         if (sm_hpf_ > 0.015f) {
-            float hfreq = 35.0f * expf_mq(sm_hpf_ * 4.85f); // 35 Hz .. ~4.5 kHz
+            float hfreq = 35.0f * expf_mq(sm_hpf_ * 4.85f);
             hfreq = clampf(hfreq, 30.0f, 5200.0f);
             float g = tanf_mq(kPi * hfreq / static_cast<float>(kSampleRate));
             float k = 1.45f;
@@ -674,27 +964,21 @@ void AudioEngine::render(float* out_l, float* out_r, int frames) {
             svf_hp_ic1_r_ *= 0.99f; svf_hp_ic2_r_ *= 0.99f;
         }
 
-        // 3. Stereo Cross-Panner (preserves panned elements across stereo field)
+        // 3. Constant-Power Stereo Balance Pan (fixes +4.35 dB boost bug!)
         if (fabsf_mq(sm_pan_) > 0.01f) {
-            if (sm_pan_ < 0.0f) {
-                float amt = -sm_pan_;
-                float nl = mix_l + amt * 0.65f * mix_r;
-                float nr = mix_r * (1.0f - amt);
-                mix_l = nl; mix_r = nr;
-            } else {
-                float amt = sm_pan_;
-                float nr = mix_r + amt * 0.65f * mix_l;
-                float nl = mix_l * (1.0f - amt);
-                mix_l = nl; mix_r = nr;
-            }
+            float p = (sm_pan_ + 1.0f) * 0.5f; // 0 = L, 0.5 = C, 1 = R
+            float gl = cosf_mq(p * 0.5f * kPi) * 1.4142f;
+            float gr = sinf_mq(p * 0.5f * kPi) * 1.4142f;
+            mix_l *= clampf(gl, 0.0f, 1.15f);
+            mix_r *= clampf(gr, 0.0f, 1.15f);
         }
 
-        // 4. Sample-Clocked Smooth Rhythmic Slicer/Gate (zero audio-thread races!)
+        // 4. Sample-Clocked Smooth Rhythmic Slicer/Gate
         slicer_phase_ += phase_inc;
         if (slicer_phase_ >= 1.0f) slicer_phase_ -= 1.0f;
         if (sm_slicer_depth_ > 0.01f) {
             float target_gate = (slicer_phase_ < 0.52f) ? 1.0f : 0.0f;
-            slicer_env_ += 0.014f * (target_gate - slicer_env_); // ~5ms anti-click slew
+            slicer_env_ += 0.014f * (target_gate - slicer_env_);
             float g = 1.0f - sm_slicer_depth_ * (1.0f - slicer_env_);
             mix_l *= g;
             mix_r *= g;
@@ -702,8 +986,36 @@ void AudioEngine::render(float* out_l, float* out_r, int frames) {
             slicer_env_ = 1.0f;
         }
 
-        out_l[i] = tanhf_mq(mix_l * vol);
-        out_r[i] = tanhf_mq(mix_r * vol);
+        // 5. SP-1200 / MPC60 12-Bit Vintage Crunch (optional studio texture!)
+        if (sm_lofi_ > 0.02f) {
+            if (++lofi_cnt_ >= 2) {
+                lofi_cnt_ = 0;
+                // 10-bit to 12-bit quantized crunch + 22.05 kHz sample-and-hold
+                float steps = 256.0f;
+                lofi_hold_l_ = floorf_mq(mix_l * steps + 0.5f) / steps;
+                lofi_hold_r_ = floorf_mq(mix_r * steps + 0.5f) / steps;
+            }
+            mix_l = mix_l * (1.0f - sm_lofi_) + lofi_hold_l_ * sm_lofi_;
+            mix_r = mix_r * (1.0f - sm_lofi_) + lofi_hold_r_ * sm_lofi_;
+        }
+
+        // 6. Master Drum Bus Glue Compressor + Tape Saturation BEFORE MainVolume!
+        float peak = fabsf_mq(mix_l);
+        float pr = fabsf_mq(mix_r);
+        if (pr > peak) peak = pr;
+        float coeff = (peak > comp_env_) ? 0.0028f : 0.00028f; // ~8ms attack (preserves transient!), ~85ms release
+        comp_env_ += coeff * (peak - comp_env_);
+        float comp_gain = 1.12f;
+        if (comp_env_ > 0.58f) {
+            float over = comp_env_ - 0.58f;
+            comp_gain = (0.58f + over * 0.35f) / comp_env_ * 1.12f;
+        }
+        mix_l = tanhf_mq(mix_l * comp_gain);
+        mix_r = tanhf_mq(mix_r * comp_gain);
+
+        // Clean post-limiter volume attenuator (volume never alters tone/distortion!)
+        out_l[i] = mix_l * vol;
+        out_r[i] = mix_r * vol;
     }
 }
 

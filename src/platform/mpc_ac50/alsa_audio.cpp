@@ -5,8 +5,10 @@
 
 #include <dlfcn.h>
 #include <errno.h>
+#include <sched.h>
 #include <stdio.h>
 #include <stdint.h>
+#include <unistd.h>
 
 namespace mq {
 
@@ -26,6 +28,7 @@ struct AlsaApi {
     int (*open)(snd_pcm_t**, const char*, int, int);
     int (*close)(snd_pcm_t*);
     int (*prepare)(snd_pcm_t*);
+    int (*resume)(snd_pcm_t*);
     int (*drop)(snd_pcm_t*);
     int (*hw_free)(snd_pcm_t*);
     snd_pcm_sframes_t (*writei)(snd_pcm_t*, const void*, snd_pcm_uframes_t);
@@ -48,6 +51,7 @@ bool load_alsa_symbols(void* h) {
     g_alsa.open = reinterpret_cast<decltype(g_alsa.open)>(sym("snd_pcm_open"));
     g_alsa.close = reinterpret_cast<decltype(g_alsa.close)>(sym("snd_pcm_close"));
     g_alsa.prepare = reinterpret_cast<decltype(g_alsa.prepare)>(sym("snd_pcm_prepare"));
+    g_alsa.resume = reinterpret_cast<decltype(g_alsa.resume)>(sym("snd_pcm_resume"));
     g_alsa.drop = reinterpret_cast<decltype(g_alsa.drop)>(sym("snd_pcm_drop"));
     g_alsa.hw_free = reinterpret_cast<decltype(g_alsa.hw_free)>(sym("snd_pcm_hw_free"));
     g_alsa.writei = reinterpret_cast<decltype(g_alsa.writei)>(sym("snd_pcm_writei"));
@@ -132,12 +136,20 @@ bool AlsaAudio::start(AudioEngine* engine) {
         return false;
     }
 
+    int neg_p = static_cast<int>(period_frames);
+    if (neg_p < 64) neg_p = 64;
+    if (neg_p > 512) neg_p = 512;
+    period_frames_ = neg_p;
+
     running_.store(true, std::memory_order_release);
     if (pthread_create(&thread_, nullptr, &AlsaAudio::thread_entry, this) != 0) {
         running_.store(false, std::memory_order_release);
         stop();
         return false;
     }
+    struct sched_param sp = {};
+    sp.sched_priority = 45;
+    (void)pthread_setschedparam(thread_, SCHED_FIFO, &sp);
     thread_started_ = true;
     return true;
 }
@@ -166,17 +178,24 @@ void* AlsaAudio::thread_entry(void* arg) {
 }
 
 void AlsaAudio::run_loop() {
-    constexpr int kBlock = 128;
-    int32_t buf[kBlock * 2];
+    const int block = period_frames_;
+    int32_t buf[512 * 2];
 
     while (running_.load(std::memory_order_acquire)) {
-        engine_->render_s32_interleaved(buf, kBlock);
+        engine_->render_s32_interleaved(buf, block);
         int written = 0;
-        while (written < kBlock && running_.load(std::memory_order_acquire)) {
-            snd_pcm_sframes_t r = g_alsa.writei(pcm_, buf + written * 2, static_cast<snd_pcm_uframes_t>(kBlock - written));
+        while (written < block && running_.load(std::memory_order_acquire)) {
+            snd_pcm_sframes_t r = g_alsa.writei(pcm_, buf + written * 2, static_cast<snd_pcm_uframes_t>(block - written));
             if (r > 0) {
                 written += static_cast<int>(r);
             } else if (r == -EPIPE) {
+                g_alsa.prepare(pcm_);
+            } else if (r == -ESTRPIPE) {
+                if (g_alsa.resume) {
+                    while (g_alsa.resume(pcm_) == -EAGAIN && running_.load(std::memory_order_acquire)) {
+                        usleep(10000);
+                    }
+                }
                 g_alsa.prepare(pcm_);
             } else if (r == -EINTR) {
                 continue;

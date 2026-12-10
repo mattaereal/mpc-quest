@@ -26,9 +26,10 @@ constexpr int kMaxChopSlices = 64;
 constexpr int kMaxScaleLessons = 8;
 constexpr int kPeakBins = 256;
 constexpr int kMaxVoices = 24;
-constexpr int kSeqSteps = 32; // 2 bars of 16th notes
+constexpr int kSeqSteps = 32;     // Default 2 bars of 16th notes
+constexpr int kSeqMaxSteps = 64;  // Expandable to 4 bars via SHIFT+P3 DOUBLE SEQ!
 constexpr int kSeqLayers = 4;
-constexpr int kUndoCap = 32;
+constexpr int kUndoCap = 64;
 
 // Sample pool: 4,194,304 int16 samples (~8 MB in .bss, ~95s mono at 44.1 kHz)
 constexpr uint32_t kSamplePoolCapacity = 4u * 1024u * 1024u;
@@ -434,20 +435,48 @@ struct UndoEntry {
     uint8_t slot;
 };
 
+enum class PadFxMode : uint8_t {
+    None = 0,
+    Repeat8,
+    Repeat16,
+    Repeat32,
+    TapeStop,
+    DubThrow,
+    Lofi12Bit,
+};
+
+enum class NoteRepeatDiv : uint8_t {
+    Eighth = 0,
+    Sixteenth,
+    Triplet16,
+    ThirtySecond,
+};
+
 struct LayerSeqState {
     BuilderPhase phase;
     bool strict_mode;
     uint8_t active_layer; // 0..3
-    int last_step;        // 0..31
-    int edit_cursor;      // -1 = off, 0..31 = Data Wheel selected step for single-note delete!
-    uint16_t steps[kSeqLayers][kSeqSteps];
-    uint16_t target_mask[kSeqLayers][kSeqSteps];
+    uint8_t step_count;   // 32 (2 bars) or 64 (4 bars via DOUBLE SEQ!)
+    int last_step;        // 0..step_count-1
+    int edit_cursor;      // -1 = off, 0..step_count-1 = Data Wheel selected step
+    uint16_t steps[kSeqLayers][kSeqMaxSteps];
+    uint8_t step_vel[kSeqLayers][kSeqMaxSteps];
+    uint16_t target_mask[kSeqLayers][kSeqMaxSteps];
     uint16_t layer_hits[kSeqLayers];
     bool layer_muted[kSeqLayers];
     UndoEntry undo[kSeqLayers][kUndoCap];
     uint8_t undo_len[kSeqLayers];
     UndoEntry redo[kSeqLayers][kUndoCap];
     uint8_t redo_len[kSeqLayers];
+    // Real MPC Studio Groovebox parameters
+    float swing_pct;      // 50.0 (straight) .. 72.0 (J Dilla swing)
+    float studio_bpm;     // Live tempo (tappable via TAP TEMPO!)
+    float reverb_send;    // 0.0..1.0 Studio Plate Reverb macro
+    float delay_send;     // 0.0..1.0 Tempo-Synced Dub Delay macro
+    bool pad_fx_view;     // PAD FX button toggles live performance FX deck!
+    bool bass_16lvl;      // 16 LEVELS toggles in-key pitched bass keyboard inside Studio!
+    bool lofi_mode;       // SP-1200 12-bit vintage crunch!
+    uint8_t mentor_mask;  // Producer Mentor live craft goals (bit 0..3)
     float feedback_timer;
     char feedback_msg[36];
 };

@@ -257,7 +257,12 @@ size_t export_project_wav(const Engine& engine, int channels, uint8_t* out, size
 
     float bpm = (l.bpm > 30.0f && l.bpm < 240.0f) ? l.bpm : 90.0f;
     float total_beats = static_cast<float>((l.bars > 0 ? l.bars : 2) * 4);
-    if (l.mode == LessonMode::LayerBuilder) total_beats = 8.0f; // 2-bar 32-step loop
+    if (l.mode == LessonMode::LayerBuilder) {
+        const LayerSeqState& seq = engine.seq();
+        if (seq.studio_bpm >= 40.0f && seq.studio_bpm <= 220.0f) bpm = seq.studio_bpm;
+        int sc = (seq.step_count >= kSeqSteps && seq.step_count <= kSeqMaxSteps) ? seq.step_count : kSeqSteps;
+        total_beats = static_cast<float>(sc) * 0.25f;
+    }
     float dur_sec = (total_beats / bpm) * 60.0f + 0.55f; // +tail
     uint32_t total_frames = static_cast<uint32_t>(dur_sec * static_cast<float>(kSampleRate));
     size_t max_frames = (cap - 44u) / static_cast<size_t>(channels * 2);
@@ -281,17 +286,26 @@ size_t export_project_wav(const Engine& engine, int channels, uint8_t* out, size
         if (cur_beat < static_cast<double>(total_beats)) {
             if (l.mode == LessonMode::LayerBuilder) {
                 const LayerSeqState& seq = engine.seq();
-                int step = static_cast<int>(cur_beat * 4.0);
-                if (step >= 0 && step < kSeqSteps && step != last_seq_step) {
+                int sc = (seq.step_count >= kSeqSteps && seq.step_count <= kSeqMaxSteps) ? seq.step_count : kSeqSteps;
+                // Honor authentic MPC Swing + real recorded per-step velocity in WAV export!
+                double swing_frac = static_cast<double>(clampf(seq.swing_pct, 50.0f, 72.0f)) * 0.01;
+                double eighth_pos = cur_beat * 2.0;
+                int eighth_idx = static_cast<int>(eighth_pos);
+                double in_eighth = eighth_pos - static_cast<double>(eighth_idx);
+                int step = eighth_idx * 2 + ((in_eighth >= swing_frac) ? 1 : 0);
+                if (step >= 0 && step < sc && step != last_seq_step) {
                     last_seq_step = step;
                     for (int ly = 0; ly < kSeqLayers; ++ly) {
                         if (seq.layer_muted[ly]) continue;
                         uint16_t mask = seq.steps[ly][step];
                         if (!mask) continue;
+                        uint8_t rv = (seq.step_vel[ly][step] >= 12) ? seq.step_vel[ly][step] : 108;
+                        float vn = clampf(static_cast<float>(rv) / 127.0f, 0.04f, 1.0f);
+                        float vcurve = 0.05f + 0.95f * vn * (0.35f + 0.65f * vn);
                         for (int slot = 0; slot < kNumPads; ++slot) {
                             if (mask & (1u << slot)) {
                                 const PadDef& pd = cart.pads[slot];
-                                mixer.trigger(audio, slot, pd.gain * 0.90f, pd.pan, pd.choke_group, 1.0f, 0, 0, false);
+                                mixer.trigger(audio, slot, pd.gain * vcurve * 0.96f, pd.pan, pd.choke_group, 1.0f, 0, 0, false);
                             }
                         }
                     }

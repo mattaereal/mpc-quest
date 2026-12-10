@@ -3,7 +3,7 @@
 
 (function () {
   const SAVE_KEY = "mpc_quest_save_v1";
-  const WASM_URL = "mpc_quest.wasm?v=0.6.0";
+  const WASM_URL = "mpc_quest.wasm?v=0.7.0";
   const INDEX_URLS = [
     { indexUrl: "../cartridges/index.json", baseUrl: "../cartridges/" },
     { indexUrl: "cartridges/index.json", baseUrl: "cartridges/" },
@@ -191,7 +191,11 @@
           if (poweredOff || isDown) return;
           isDown = true;
           el.classList.add("pressed");
-          if (wasm) wasm.mq_pad_event(pad, 118, 1);
+          // Vertical pad velocity sensitivity: top = soft ghost (~38), bottom = hard accent (126)!
+          const rect = el.getBoundingClientRect();
+          const relY = rect.height > 0 ? Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height)) : 0.85;
+          const vel = Math.round(38 + relY * 88);
+          if (wasm) wasm.mq_pad_event(pad, vel, 1);
         });
         const release = () => {
           if (!isDown) return;
@@ -794,6 +798,14 @@
         if (blen > 44) {
           const ptr = wasm.mq_io_buf_ptr();
           downloadBytes(new Uint8Array(wasm.memory.buffer, ptr, blen), `${slug}_base.wav`, "audio/wav");
+        }
+      } else if (mode === "drums") {
+        for (let p = 0; p < 16; ++p) {
+          const plen = wasm.mq_export_slice_wav(p, 0);
+          if (plen > 44) {
+            const ptr = wasm.mq_io_buf_ptr();
+            downloadBytes(new Uint8Array(wasm.memory.buffer, ptr, plen), `${slug}_pad_${p + 1}.wav`, "audio/wav");
+          }
         }
       }
     }

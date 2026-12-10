@@ -235,12 +235,21 @@ void MidiSurface::dispatch_msg(Engine& engine, uint8_t status, uint8_t d1, uint8
     uint8_t kind = status & 0xF0u;
     uint8_t ch = status & 0x0Fu;
 
-    // Channel 10 (index 9): 16 RGB Pads
-    if (ch == 9 && (kind == 0x90 || kind == 0x80)) {
-        int pad = note_to_pad(d1);
-        if (pad >= 0) {
-            bool pressed = (kind == 0x90 && d2 > 0);
-            engine.on_pad(pad, d2, pressed);
+    // Channel 10 (index 9): 16 RGB Pads (Note On/Off + Poly-Aftertouch + Channel Pressure!)
+    if (ch == 9) {
+        if (kind == 0x90 || kind == 0x80) {
+            int pad = note_to_pad(d1);
+            if (pad >= 0) {
+                bool pressed = (kind == 0x90 && d2 > 0);
+                engine.on_pad(pad, d2, pressed);
+            }
+        } else if (kind == 0xA0) {
+            int pad = note_to_pad(d1);
+            if (pad >= 0) {
+                engine.on_aftertouch(pad, d2);
+            }
+        } else if (kind == 0xD0) {
+            engine.on_aftertouch(-1, d1);
         }
         return;
     }

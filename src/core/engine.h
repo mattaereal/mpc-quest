@@ -48,6 +48,7 @@ public:
     bool consume_save_dirty();
 
     void on_pad(int pad, uint8_t velocity, bool pressed);
+    void on_aftertouch(int pad, uint8_t pressure_0_127);
     void on_button(Button btn, bool pressed);
     void on_knob(Knob knob, uint8_t value_0_127);
     void on_encoder(int delta);
@@ -114,6 +115,11 @@ public:
     bool is_watch_mode() const { return watch_mode_; }
     bool is_loop_section() const { return loop_section_; }
     float loop_start_beat() const { return loop_start_beat_; }
+    bool is_note_repeat_held() const { return note_repeat_held_; }
+    NoteRepeatDiv note_repeat_div() const { return nr_div_; }
+    PadFxMode active_pad_fx() const { return active_pad_fx_; }
+    static const char* pad_fx_name(PadFxMode m);
+    static const char* note_repeat_name(NoteRepeatDiv d);
     float song_beat() const { return song_beat_; }
     float speed_scale() const { return kSpeedPresets[speed_idx_]; }
     int speed_percent() const { return kSpeedPercents[speed_idx_]; }
@@ -214,6 +220,9 @@ private:
     void builder_undo();
     void builder_redo();
     void builder_clear_layer(uint8_t ly);
+    void double_studio_sequence();
+    void update_studio_mentor();
+    void handle_tap_tempo();
     void restore_mix_for_exit();
     void execute_power_selection();
     void activate_settings_row(int dir);
@@ -283,6 +292,16 @@ private:
     bool shift_held_;
     bool erase_held_;
     bool erase_used_;
+    bool note_repeat_held_;
+    NoteRepeatDiv nr_div_;
+    uint16_t held_pad_mask_;
+    uint8_t pad_pressure_[kNumPads];
+    float nr_accum_beats_;
+    PadFxMode active_pad_fx_;
+    float tap_times_[4];
+    int tap_count_;
+    float last_tap_time_;
+    bool loop_score_frozen_;
     bool dojo_stage_manual_;
     bool b2_held_;
     float b2_hold_time_;

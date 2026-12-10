@@ -142,6 +142,16 @@ void Engine::init() {
     shift_held_ = false;
     erase_held_ = false;
     erase_used_ = false;
+    note_repeat_held_ = false;
+    nr_div_ = NoteRepeatDiv::Sixteenth;
+    held_pad_mask_ = 0;
+    mem_zero(pad_pressure_, sizeof(pad_pressure_));
+    nr_accum_beats_ = 0.0f;
+    active_pad_fx_ = PadFxMode::None;
+    mem_zero(tap_times_, sizeof(tap_times_));
+    tap_count_ = 0;
+    last_tap_time_ = -10.0f;
+    loop_score_frozen_ = false;
     dojo_stage_manual_ = false;
     b2_held_ = false;
     b2_hold_time_ = 0.0f;
@@ -784,7 +794,10 @@ Rank Engine::compute_rank(uint16_t perfect, uint16_t good, uint16_t miss, uint16
 uint8_t Engine::current_run_accuracy() const {
     uint8_t acc = compute_accuracy(stats_.perfect_count, stats_.good_count, stats_.total_notes);
     LessonMode m = cart_.lessons[selected_lesson_].mode;
-    if (m == LessonMode::EarEcho && stats_.stray_hits > 2) {
+    if (m == LessonMode::BeatHighway && stats_.stray_hits > 3) {
+        int pen = static_cast<int>(stats_.stray_hits - 3) * 4;
+        acc = static_cast<uint8_t>(clampi(static_cast<int>(acc) - pen, 0, 100));
+    } else if (m == LessonMode::EarEcho && stats_.stray_hits > 2) {
         int pen = static_cast<int>(stats_.stray_hits - 2) * 5;
         acc = static_cast<uint8_t>(clampi(static_cast<int>(acc) - pen, 0, 100));
     } else if (m == LessonMode::ShortcutDojo && stats_.stray_hits > 1) {
@@ -987,29 +1000,56 @@ const char* Engine::scale_degree_label(int semitones) {
     return kDegrees[idx];
 }
 
+const char* Engine::pad_fx_name(PadFxMode m) {
+    switch (m) {
+        case PadFxMode::Repeat8:   return "1/8 STUTTER";
+        case PadFxMode::Repeat16:  return "1/16 ROLL";
+        case PadFxMode::Repeat32:  return "1/32 BUZZ";
+        case PadFxMode::TapeStop:  return "TAPE STOP";
+        case PadFxMode::DubThrow:  return "DUB THROW";
+        case PadFxMode::Lofi12Bit: return "SP-1200 12B";
+        default:                   return "OFF";
+    }
+}
+
+const char* Engine::note_repeat_name(NoteRepeatDiv d) {
+    switch (d) {
+        case NoteRepeatDiv::Eighth:       return "1/8";
+        case NoteRepeatDiv::Sixteenth:    return "1/16";
+        case NoteRepeatDiv::Triplet16:    return "1/16T";
+        case NoteRepeatDiv::ThirtySecond: return "1/32";
+        default:                          return "1/16";
+    }
+}
+
 const char* Engine::knob_hud_label(int k_idx_0_2) const {
     if (k_idx_0_2 < 0 || k_idx_0_2 > 2) return "---";
     if (screen_ == Screen::Playing &&
-        selected_lesson_ >= 0 && selected_lesson_ < cart_.lesson_count &&
-        cart_.lessons[selected_lesson_].mode == LessonMode::KnobLab) {
+        selected_lesson_ >= 0 && selected_lesson_ < cart_.lesson_count) {
         const LessonDef& l = cart_.lessons[selected_lesson_];
-        Knob k = (k_idx_0_2 == 0) ? Knob::K1 : (k_idx_0_2 == 1) ? Knob::K2 : Knob::K3;
-        if (klab_.explore_mode) {
-            Knob uk[3] = {Knob::Count, Knob::Count, Knob::Count};
-            KnobFxParam ufx[3] = {KnobFxParam::LowPass, KnobFxParam::LowPass, KnobFxParam::LowPass};
-            int ucnt = knob_lab_unique_fx(l, uk, ufx);
-            for (int i = 0; i < ucnt; ++i) {
-                if (uk[i] == k) return fx_param_name(ufx[i]);
-            }
-            return "---";
+        if (l.mode == LessonMode::LayerBuilder) {
+            static const char* kStudio[3] = {"K1 SWING", "K2 SPACE", "K3 FILT"};
+            return kStudio[k_idx_0_2];
         }
-        if (klab_.stage_idx < l.sub_count) {
-            uint16_t pool_idx = static_cast<uint16_t>(l.sub_offset + klab_.stage_idx);
-            if (pool_idx < cart_.knob_pool_count) {
-                const KnobTarget& kt = cart_.knob_pool[pool_idx];
-                if (kt.knob == k) return fx_param_name(kt.fx);
-                if (kt.knob2 != Knob::Count && kt.knob2 == k) return fx_param_name(kt.fx2);
+        if (l.mode == LessonMode::KnobLab) {
+            Knob k = (k_idx_0_2 == 0) ? Knob::K1 : (k_idx_0_2 == 1) ? Knob::K2 : Knob::K3;
+            if (klab_.explore_mode) {
+                Knob uk[3] = {Knob::Count, Knob::Count, Knob::Count};
+                KnobFxParam ufx[3] = {KnobFxParam::LowPass, KnobFxParam::LowPass, KnobFxParam::LowPass};
+                int ucnt = knob_lab_unique_fx(l, uk, ufx);
+                for (int i = 0; i < ucnt; ++i) {
+                    if (uk[i] == k) return fx_param_name(ufx[i]);
+                }
                 return "---";
+            }
+            if (klab_.stage_idx < l.sub_count) {
+                uint16_t pool_idx = static_cast<uint16_t>(l.sub_offset + klab_.stage_idx);
+                if (pool_idx < cart_.knob_pool_count) {
+                    const KnobTarget& kt = cart_.knob_pool[pool_idx];
+                    if (kt.knob == k) return fx_param_name(kt.fx);
+                    if (kt.knob2 != Knob::Count && kt.knob2 == k) return fx_param_name(kt.fx2);
+                    return "---";
+                }
             }
         }
     }
@@ -1117,7 +1157,8 @@ void Engine::build_recipe_targets(const LessonDef& l) {
 
 bool Engine::builder_layer_recipe_complete(int layer) const {
     if (layer < 0 || layer >= kSeqLayers) return true;
-    for (int s = 0; s < kSeqSteps; ++s) {
+    int sc = (seq_.step_count >= kSeqSteps && seq_.step_count <= kSeqMaxSteps) ? seq_.step_count : kSeqSteps;
+    for (int s = 0; s < sc; ++s) {
         if (seq_.target_mask[layer][s] != 0 &&
             (seq_.steps[layer][s] & seq_.target_mask[layer][s]) == 0) {
             return false;
@@ -1131,7 +1172,7 @@ void Engine::builder_undo() {
     if (ly >= kSeqLayers) return;
     while (seq_.undo_len[ly] > 0) {
         UndoEntry u = seq_.undo[ly][--seq_.undo_len[ly]];
-        if (u.step < kSeqSteps && u.slot < kNumPads) {
+        if (u.step < kSeqMaxSteps && u.slot < kNumPads) {
             uint16_t bit = static_cast<uint16_t>(1u << u.slot);
             if (seq_.steps[ly][u.step] & bit) {
                 seq_.steps[ly][u.step] &= static_cast<uint16_t>(~bit);
@@ -1141,6 +1182,7 @@ void Engine::builder_undo() {
                     seq_.redo_len[ly] = kUndoCap - 1;
                 }
                 seq_.redo[ly][seq_.redo_len[ly]++] = u;
+                update_studio_mentor();
                 str_copy(seq_.feedback_msg, sizeof(seq_.feedback_msg), "UNDO LAST");
                 seq_.feedback_timer = 0.6f;
                 audio_.trigger_click(false, 0.3f);
@@ -1155,16 +1197,18 @@ void Engine::builder_redo() {
     if (ly >= kSeqLayers) return;
     while (seq_.redo_len[ly] > 0) {
         UndoEntry r = seq_.redo[ly][--seq_.redo_len[ly]];
-        if (r.step < kSeqSteps && r.slot < kNumPads) {
+        if (r.step < kSeqMaxSteps && r.slot < kNumPads) {
             uint16_t bit = static_cast<uint16_t>(1u << r.slot);
             if ((seq_.steps[ly][r.step] & bit) == 0) {
                 seq_.steps[ly][r.step] |= bit;
+                if (seq_.step_vel[ly][r.step] == 0) seq_.step_vel[ly][r.step] = 108;
                 seq_.layer_hits[ly]++;
                 if (seq_.undo_len[ly] >= kUndoCap) {
                     for (int i = 0; i < kUndoCap - 1; ++i) seq_.undo[ly][i] = seq_.undo[ly][i + 1];
                     seq_.undo_len[ly] = kUndoCap - 1;
                 }
                 seq_.undo[ly][seq_.undo_len[ly]++] = r;
+                update_studio_mentor();
                 str_copy(seq_.feedback_msg, sizeof(seq_.feedback_msg), "REDO STEP");
                 seq_.feedback_timer = 0.6f;
                 audio_.trigger_click(true, 0.3f);
@@ -1176,20 +1220,120 @@ void Engine::builder_redo() {
 
 void Engine::builder_clear_layer(uint8_t ly) {
     if (ly >= kSeqLayers) return;
-    for (int s = 0; s < kSeqSteps; ++s) seq_.steps[ly][s] = 0;
+    for (int s = 0; s < kSeqMaxSteps; ++s) {
+        seq_.steps[ly][s] = 0;
+        seq_.step_vel[ly][s] = 0;
+    }
     seq_.layer_hits[ly] = 0;
     seq_.undo_len[ly] = 0;
     seq_.redo_len[ly] = 0;
+    update_studio_mentor();
     str_copy(seq_.feedback_msg, sizeof(seq_.feedback_msg), "LAYER CLEARED");
     seq_.feedback_timer = 0.8f;
     audio_.trigger_click(false, 0.38f);
 }
 
+void Engine::double_studio_sequence() {
+    if (seq_.step_count >= kSeqMaxSteps) {
+        str_copy(seq_.feedback_msg, sizeof(seq_.feedback_msg), "ALREADY 4 BARS (64 STEPS)");
+        seq_.feedback_timer = 1.1f;
+        audio_.trigger_click(false, 0.25f);
+        return;
+    }
+    for (int ly = 0; ly < kSeqLayers; ++ly) {
+        for (int s = 0; s < kSeqSteps; ++s) {
+            seq_.steps[ly][s + kSeqSteps] = seq_.steps[ly][s];
+            seq_.step_vel[ly][s + kSeqSteps] = seq_.step_vel[ly][s];
+            seq_.target_mask[ly][s + kSeqSteps] = seq_.target_mask[ly][s];
+        }
+        seq_.layer_hits[ly] = static_cast<uint16_t>(seq_.layer_hits[ly] * 2);
+    }
+    seq_.step_count = kSeqMaxSteps;
+    update_studio_mentor();
+    str_copy(seq_.feedback_msg, sizeof(seq_.feedback_msg), "4-BAR EXPANDED! ADD BAR-4 FILL");
+    seq_.feedback_timer = 1.6f;
+    audio_.trigger_click(true, 0.45f);
+}
+
+void Engine::update_studio_mentor() {
+    int sc = (seq_.step_count >= kSeqSteps && seq_.step_count <= kSeqMaxSteps) ? seq_.step_count : kSeqSteps;
+    bool has_backbeat = false;
+    bool has_kick_1 = false;
+    bool has_kick_sync = false;
+    int hat_or_chord = 0;
+    uint8_t min_v = 255, max_v = 0;
+
+    for (int ly = 0; ly < kSeqLayers; ++ly) {
+        for (int s = 0; s < sc; ++s) {
+            uint16_t m = seq_.steps[ly][s];
+            if (!m) continue;
+            uint8_t v = seq_.step_vel[ly][s];
+            if (v > 0) {
+                if (v < min_v) min_v = v;
+                if (v > max_v) max_v = v;
+            }
+            if ((m & ((1u << 1) | (1u << 5) | (1u << 9))) != 0 && (s % 8 == 4)) {
+                has_backbeat = true;
+            }
+            if ((m & ((1u << 0) | (1u << 4))) != 0) {
+                if ((s % 16) == 0) has_kick_1 = true;
+                if ((s % 4) != 0) has_kick_sync = true;
+            }
+            if ((m & ((1u << 2) | (1u << 3) | (1u << 6) | (1u << 7) | 0xF000u)) != 0) {
+                hat_or_chord++;
+            }
+        }
+    }
+    uint8_t mask = 0;
+    if (has_backbeat) mask |= 0x01u;
+    if (has_kick_1 && has_kick_sync) mask |= 0x02u;
+    if (hat_or_chord >= 4 || (max_v > min_v && (max_v - min_v) >= 20)) mask |= 0x04u;
+    if (seq_.swing_pct >= 54.0f || seq_.step_count >= kSeqMaxSteps || seq_.lofi_mode || active_pad_fx_ != PadFxMode::None) {
+        mask |= 0x08u;
+    }
+    seq_.mentor_mask = mask;
+}
+
+void Engine::handle_tap_tempo() {
+    if (time_sec_ - last_tap_time_ > 2.2f) {
+        tap_count_ = 0;
+    }
+    last_tap_time_ = time_sec_;
+    if (tap_count_ < 4) {
+        tap_times_[tap_count_++] = time_sec_;
+    } else {
+        for (int i = 0; i < 3; ++i) tap_times_[i] = tap_times_[i + 1];
+        tap_times_[3] = time_sec_;
+    }
+    audio_.trigger_click(true, 0.32f);
+    if (tap_count_ >= 2) {
+        float span = tap_times_[tap_count_ - 1] - tap_times_[0];
+        if (span > 0.15f) {
+            float avg_s = span / static_cast<float>(tap_count_ - 1);
+            float bpm = clampf(60.0f / avg_s, 60.0f, 190.0f);
+            seq_.studio_bpm = floorf_mq(bpm + 0.5f);
+            str_copy(seq_.feedback_msg, sizeof(seq_.feedback_msg), "TAP TEMPO: ");
+            str_append_int(seq_.feedback_msg, sizeof(seq_.feedback_msg), static_cast<int>(seq_.studio_bpm));
+            str_append(seq_.feedback_msg, sizeof(seq_.feedback_msg), " BPM");
+            seq_.feedback_timer = 1.2f;
+        }
+    } else {
+        str_copy(seq_.feedback_msg, sizeof(seq_.feedback_msg), "TAP AGAIN FOR BPM...");
+        seq_.feedback_timer = 1.0f;
+    }
+}
+
 void Engine::trigger_kit_slot(int slot, uint8_t velocity, float extra_gain) {
     if (slot < 0 || slot >= kTotalSampleSlots) return;
     const PadDef& p = cart_.pads[slot];
-    float vel = clampf(static_cast<float>(velocity) / 127.0f, 0.25f, 1.0f);
-    audio_.trigger_pad(slot, vel, p.gain * extra_gain, p.pan, p.choke_group);
+    float vel = clampf(static_cast<float>(velocity) / 127.0f, 0.04f, 1.0f);
+    // Backing loops (slots 20..23) scale smoothly with practice tempo so 60%/80% never drift!
+    float rate = (slot >= 20 && screen_ == Screen::Playing) ? speed_scale() : 1.0f;
+    if (rate != 1.0f) {
+        audio_.trigger_pad_ex(slot, vel, p.gain * extra_gain, p.pan, p.choke_group, rate, 0, 0, false);
+    } else {
+        audio_.trigger_pad(slot, vel, p.gain * extra_gain, p.pan, p.choke_group);
+    }
 }
 
 void Engine::trigger_backing_window(float prev_beat, float cur_beat, float gain_override) {
@@ -1514,10 +1658,28 @@ void Engine::start_lesson(int idx, bool watch_only) {
     mem_zero(&seq_, sizeof(seq_));
     seq_.phase = BuilderPhase::Recording;
     seq_.strict_mode = builder_strict_;
+    seq_.step_count = kSeqSteps;
     seq_.last_step = -1;
     seq_.edit_cursor = -1;
+    seq_.swing_pct = (l.bpm < 116.0f) ? 56.0f : 50.0f;
+    seq_.studio_bpm = (l.bpm >= 40.0f) ? l.bpm : 92.0f;
+    seq_.reverb_send = 0.24f;
+    seq_.delay_send = 0.0f;
+    seq_.pad_fx_view = false;
+    seq_.bass_16lvl = false;
+    seq_.lofi_mode = false;
+    seq_.mentor_mask = 0;
+    active_pad_fx_ = PadFxMode::None;
+    note_repeat_held_ = false;
+    held_pad_mask_ = 0;
+    loop_score_frozen_ = false;
     if (l.mode == LessonMode::LayerBuilder) {
         build_recipe_targets(l);
+        audio_.set_studio_fx(seq_.reverb_send, seq_.delay_send, 0.0f, seq_.studio_bpm);
+        audio_.set_pad_fx(PadFxMode::None, seq_.studio_bpm);
+    } else {
+        audio_.set_studio_fx(0.22f, 0.0f, 0.0f, l.bpm);
+        audio_.set_pad_fx(PadFxMode::None, l.bpm);
     }
 
     mem_zero(&ear_, sizeof(ear_));
@@ -1633,6 +1795,12 @@ void Engine::leave_playing_to_map() {
         audio_.set_filter(filter_cutoff_, 0.18f);
         audio_.set_slicer(4.0f, 0.0f);
     }
+    audio_.set_pad_fx(PadFxMode::None, 100.0f);
+    audio_.set_studio_fx(0.22f, 0.0f, 0.0f, 100.0f);
+    active_pad_fx_ = PadFxMode::None;
+    note_repeat_held_ = false;
+    held_pad_mask_ = 0;
+    loop_score_frozen_ = false;
     paused_ = false;
     erase_held_ = false;
     erase_used_ = false;
@@ -1654,6 +1822,12 @@ void Engine::finish_lesson() {
         audio_.set_filter(filter_cutoff_, 0.18f);
         audio_.set_slicer(4.0f, 0.0f);
     }
+    audio_.set_pad_fx(PadFxMode::None, 100.0f);
+    audio_.set_studio_fx(0.22f, 0.0f, 0.0f, 100.0f);
+    active_pad_fx_ = PadFxMode::None;
+    note_repeat_held_ = false;
+    held_pad_mask_ = 0;
+    loop_score_frozen_ = false;
     paused_ = false;
     erase_held_ = false;
     erase_used_ = false;
@@ -1811,25 +1985,33 @@ void Engine::handle_pad_hit_highway(int physical_pad, uint8_t velocity) {
     if (best_idx >= 0) {
         l.notes[best_idx].hit = true;
         save_.total_hits++;
-        stats_.combo++;
-        if (stats_.combo > stats_.max_combo) stats_.max_combo = stats_.combo;
-        int mult = combo_multiplier(stats_.combo);
+        if (!loop_score_frozen_) {
+            stats_.combo++;
+            if (stats_.combo > stats_.max_combo) stats_.max_combo = stats_.combo;
+            int mult = combo_multiplier(stats_.combo);
 
-        if (best_abs_ms <= kPerfectWindowMs) {
-            stats_.perfect_count++;
-            stats_.score += static_cast<uint32_t>(100 * mult);
-            stats_.last_grade = HitGrade::Perfect;
-            pad_flash_grade_[physical_pad] = HitGrade::Perfect;
+            if (best_abs_ms <= kPerfectWindowMs) {
+                stats_.perfect_count++;
+                stats_.score += static_cast<uint32_t>(100 * mult);
+                stats_.last_grade = HitGrade::Perfect;
+                pad_flash_grade_[physical_pad] = HitGrade::Perfect;
+            } else {
+                stats_.good_count++;
+                stats_.score += static_cast<uint32_t>(60 * mult);
+                stats_.last_grade = HitGrade::Good;
+                pad_flash_grade_[physical_pad] = HitGrade::Good;
+            }
         } else {
-            stats_.good_count++;
-            stats_.score += static_cast<uint32_t>(60 * mult);
-            stats_.last_grade = HitGrade::Good;
-            pad_flash_grade_[physical_pad] = HitGrade::Good;
+            stats_.last_grade = (best_abs_ms <= kPerfectWindowMs) ? HitGrade::Perfect : HitGrade::Good;
+            pad_flash_grade_[physical_pad] = stats_.last_grade;
         }
         stats_.last_offset_ms = best_signed_ms;
         stats_.grade_timer = 0.65f;
         pad_flash_[physical_pad] = 1.0f;
     } else if (song_beat_ >= -0.25f) {
+        if (!loop_score_frozen_) {
+            stats_.stray_hits++;
+        }
         pad_flash_[physical_pad] = 0.7f;
         pad_flash_grade_[physical_pad] = HitGrade::None;
     }
@@ -1892,6 +2074,53 @@ void Engine::handle_pad_hit_ear_detective(int physical_pad, uint8_t velocity) {
 }
 
 void Engine::handle_pad_hit_layer_builder(int physical_pad, uint8_t velocity) {
+    // 1. Live PAD FX Performance Deck (Fred Again / SP-404 style Stutter, Tape Stop, Dub Throw, SP-1200!)
+    if (seq_.pad_fx_view) {
+        if (physical_pad >= 0 && physical_pad <= 5) {
+            static const PadFxMode kFxMap[6] = {
+                PadFxMode::Repeat8, PadFxMode::Repeat16, PadFxMode::Repeat32,
+                PadFxMode::TapeStop, PadFxMode::DubThrow, PadFxMode::Lofi12Bit,
+            };
+            active_pad_fx_ = kFxMap[physical_pad];
+            audio_.set_pad_fx(active_pad_fx_, seq_.studio_bpm * speed_scale());
+            pad_flash_[physical_pad] = 1.0f;
+            pad_flash_grade_[physical_pad] = HitGrade::None;
+            update_studio_mentor();
+            str_copy(seq_.feedback_msg, sizeof(seq_.feedback_msg), "PAD FX: ");
+            str_append(seq_.feedback_msg, sizeof(seq_.feedback_msg), pad_fx_name(active_pad_fx_));
+            seq_.feedback_timer = 0.9f;
+            return;
+        }
+        if (physical_pad >= 8 && physical_pad <= 11) {
+            int ly = physical_pad - 8;
+            seq_.layer_muted[ly] = !seq_.layer_muted[ly];
+            audio_.trigger_click(!seq_.layer_muted[ly], 0.35f);
+            str_copy(seq_.feedback_msg, sizeof(seq_.feedback_msg),
+                     seq_.layer_muted[ly] ? "LAYER MUTED" : "LAYER ACTIVE");
+            seq_.feedback_timer = 0.7f;
+            return;
+        }
+        // Row 4 chords & remaining pads stay live for Dub Delay throws!
+        trigger_kit_slot(physical_to_kit_slot(physical_pad), velocity, 1.0f);
+        pad_flash_[physical_pad] = 1.0f;
+        pad_flash_grade_[physical_pad] = HitGrade::None;
+        return;
+    }
+
+    // 2. Live 16-Levels In-Key Bass/Melody Keyboard right inside Studio!
+    if (seq_.bass_16lvl) {
+        static const int8_t kMinPent[16] = {
+            0, 3, 5, 7, 10, 12, 15, 17, 19, 22, 24, 27, 29, 31, 34, 36
+        };
+        int base_slot = audio_.is_pad_loaded(16) ? 16 : 12;
+        float rate = semitones_to_rate(static_cast<float>(kMinPent[clampi(physical_pad, 0, 15)]));
+        float vel = clampf(static_cast<float>(velocity) / 127.0f, 0.04f, 1.0f);
+        audio_.trigger_pad_ex(base_slot, vel, cart_.pads[base_slot].gain, 0.0f, 3, rate, 0, 0, true);
+        pad_flash_[physical_pad] = 1.0f;
+        pad_flash_grade_[physical_pad] = HitGrade::None;
+        return;
+    }
+
     if (seq_.phase == BuilderPhase::MuteJam) {
         if (physical_pad >= 8 && physical_pad <= 11) {
             int ly = physical_pad - 8;
@@ -1910,22 +2139,26 @@ void Engine::handle_pad_hit_layer_builder(int physical_pad, uint8_t velocity) {
 
     const LessonDef& l = cart_.lessons[selected_lesson_];
     uint8_t ly = seq_.active_layer;
-    uint16_t allowed = builder_layer_allowed_phys_mask(l.sample_first, ly);
+    // In Free Studio (!strict_mode), ALL 16 pads are unlocked (808, Clap, Open Hat, Rim, Toms, Chords)!
+    uint16_t allowed = seq_.strict_mode ? builder_layer_allowed_phys_mask(l.sample_first, ly) : 0xFFFFu;
     int kit_slot = physical_to_kit_slot(physical_pad);
     uint16_t bit = static_cast<uint16_t>(1u << kit_slot);
+    int sc = (seq_.step_count >= kSeqSteps && seq_.step_count <= kSeqMaxSteps) ? seq_.step_count : kSeqSteps;
 
     // Hold ERASE + tap pad -> erase all notes for that pad on active layer
     if (erase_held_) {
         erase_used_ = true;
         if ((allowed & (1u << physical_pad)) != 0) {
             bool erased_any = false;
-            for (int s = 0; s < kSeqSteps; ++s) {
+            for (int s = 0; s < sc; ++s) {
                 if (seq_.steps[ly][s] & bit) {
                     seq_.steps[ly][s] &= static_cast<uint16_t>(~bit);
+                    if (seq_.steps[ly][s] == 0) seq_.step_vel[ly][s] = 0;
                     if (seq_.layer_hits[ly] > 0) seq_.layer_hits[ly]--;
                     erased_any = true;
                 }
             }
+            update_studio_mentor();
             str_copy(seq_.feedback_msg, sizeof(seq_.feedback_msg),
                      erased_any ? "PAD ERASED" : "NONE ON LAYER");
             seq_.feedback_timer = 0.7f;
@@ -1938,7 +2171,7 @@ void Engine::handle_pad_hit_layer_builder(int physical_pad, uint8_t velocity) {
         return;
     }
 
-    // Disallowed pad stays dark and does NOT record
+    // In Strict mode, disallowed pads stay dark and do NOT record
     if ((allowed & (1u << physical_pad)) == 0) {
         str_copy(seq_.feedback_msg, sizeof(seq_.feedback_msg), "USE LIT PAD!");
         seq_.feedback_timer = 0.85f;
@@ -1950,20 +2183,20 @@ void Engine::handle_pad_hit_layer_builder(int physical_pad, uint8_t velocity) {
     pad_flash_[physical_pad] = 1.0f;
     pad_flash_grade_[physical_pad] = HitGrade::None;
 
-    // Ignore count-in before pickup window; snap [-0.06, 0) to step 0 (never wrap to step 31!)
     if (song_beat_ < -0.06f) return;
 
+    float loop_beats = static_cast<float>(sc) * 0.25f;
     int step = 0;
     if (song_beat_ >= 0.0f) {
         float loop_beat = song_beat_;
-        while (loop_beat >= 8.0f) loop_beat -= 8.0f;
-        step = static_cast<int>(floorf_mq(loop_beat * 4.0f + 0.5f)) % kSeqSteps;
+        while (loop_beat >= loop_beats) loop_beat -= loop_beats;
+        step = static_cast<int>(floorf_mq(loop_beat * 4.0f + 0.5f)) % sc;
     }
 
     // Strict mode 1-step magnetic snap onto adjacent unfilled recipe target
     if (seq_.strict_mode && seq_.target_mask[ly][step] == 0) {
-        int prev_s = (step + kSeqSteps - 1) % kSeqSteps;
-        int next_s = (step + 1) % kSeqSteps;
+        int prev_s = (step + sc - 1) % sc;
+        int next_s = (step + 1) % sc;
         if (seq_.target_mask[ly][prev_s] != 0 &&
             (seq_.steps[ly][prev_s] & seq_.target_mask[ly][prev_s]) == 0) {
             step = prev_s;
@@ -1977,8 +2210,10 @@ void Engine::handle_pad_hit_layer_builder(int physical_pad, uint8_t velocity) {
         }
     }
 
+    // Record hit AND preserve real pad velocity (ghost notes vs accents!)
     if ((seq_.steps[ly][step] & bit) == 0) {
         seq_.steps[ly][step] |= bit;
+        seq_.step_vel[ly][step] = velocity;
         seq_.layer_hits[ly]++;
         save_.total_hits++;
         stats_.score += 50;
@@ -1988,6 +2223,11 @@ void Engine::handle_pad_hit_layer_builder(int physical_pad, uint8_t velocity) {
         }
         seq_.undo[ly][seq_.undo_len[ly]++] = {static_cast<uint8_t>(step), static_cast<uint8_t>(kit_slot)};
         seq_.redo_len[ly] = 0;
+        update_studio_mentor();
+    } else {
+        // Re-tapping an existing step updates its velocity live!
+        seq_.step_vel[ly][step] = velocity;
+        update_studio_mentor();
     }
 }
 
@@ -2286,12 +2526,46 @@ void Engine::handle_dojo_input(Button btn, int physical_pad) {
     }
 }
 
+void Engine::on_aftertouch(int pad, uint8_t pressure_0_127) {
+    uint8_t p = (pressure_0_127 < 20) ? 20 : pressure_0_127;
+    if (pad >= 0 && pad < kNumPads) {
+        pad_pressure_[pad] = p;
+    } else if (pad == -1) {
+        for (int i = 0; i < kNumPads; ++i) {
+            if (held_pad_mask_ & (1u << i)) pad_pressure_[i] = p;
+        }
+    }
+}
+
 void Engine::on_pad(int pad, uint8_t velocity, bool pressed) {
-    if (pad < 0 || pad >= kNumPads || !pressed) return;
+    if (pad < 0 || pad >= kNumPads) return;
+
+    if (!pressed) {
+        held_pad_mask_ &= static_cast<uint16_t>(~(1u << pad));
+        pad_pressure_[pad] = 0;
+        // Release momentary PAD FX cleanly when FX pad is lifted!
+        if (active_pad_fx_ != PadFxMode::None && seq_.pad_fx_view && (held_pad_mask_ & 0x003Fu) == 0) {
+            active_pad_fx_ = PadFxMode::None;
+            audio_.set_pad_fx(PadFxMode::None, seq_.studio_bpm * speed_scale());
+            update_leds();
+        }
+        return;
+    }
+
     if (velocity == 0) velocity = 100;
+    held_pad_mask_ |= static_cast<uint16_t>(1u << pad);
+    pad_pressure_[pad] = velocity;
 
     if (screen_ == Screen::Boot) {
         skip_boot();
+        return;
+    }
+
+    // SHIFT + Pad 3 (DOUBLE SEQ) inside Studio Lab expands 2 bars -> 4 bars!
+    if (shift_held_ && pad == 2 && screen_ == Screen::Playing &&
+        cart_.lessons[selected_lesson_].mode == LessonMode::LayerBuilder) {
+        double_studio_sequence();
+        update_leds();
         return;
     }
 
@@ -2350,6 +2624,32 @@ void Engine::on_pad(int pad, uint8_t velocity, bool pressed) {
         }
 
         case Screen::LessonIntro:
+            if (cart_.lessons[selected_lesson_].mode == LessonMode::ChopLab &&
+                cart_.lessons[selected_lesson_].sub_offset < cart_.chop_pool_count) {
+                const ChopLabMeta& cm = cart_.chop_pool[cart_.lessons[selected_lesson_].sub_offset];
+                if (pad < cm.slice_count && static_cast<uint16_t>(cm.slice_offset + pad) < cart_.chop_slice_count) {
+                    const ChopSliceDef& sd = cart_.chop_slices[cm.slice_offset + pad];
+                    uint32_t sf = static_cast<uint32_t>(clampf(sd.target_ms, 0.0f, 60000.0f) * 0.001f * static_cast<float>(kSampleRate));
+                    uint32_t ef = static_cast<uint32_t>(clampf(sd.end_ms, 0.0f, 60000.0f) * 0.001f * static_cast<float>(kSampleRate));
+                    float vel = clampf(static_cast<float>(velocity) / 127.0f, 0.04f, 1.0f);
+                    audio_.trigger_pad_ex(cm.source_slot, vel, cart_.pads[cm.source_slot].gain, 0.0f, 4, 1.0f, sf, ef, true);
+                } else {
+                    trigger_kit_slot(physical_to_kit_slot(pad), velocity, 1.0f);
+                }
+            } else if (cart_.lessons[selected_lesson_].mode == LessonMode::ScaleLab &&
+                       cart_.lessons[selected_lesson_].sub_offset < cart_.scale_pool_count) {
+                const ScaleLabMeta& sm = cart_.scale_pool[cart_.lessons[selected_lesson_].sub_offset];
+                float rate = semitones_to_rate(static_cast<float>(clampi(sm.semitones[pad], -36, 36)));
+                float vel = clampf(static_cast<float>(velocity) / 127.0f, 0.04f, 1.0f);
+                audio_.trigger_pad_ex(sm.base_slot, vel, cart_.pads[sm.base_slot].gain, 0.0f, sm.monophonic ? 3 : -1, rate, 0, 0, true);
+            } else {
+                trigger_kit_slot(physical_to_kit_slot(pad), velocity, 1.0f);
+            }
+            trigger_finger_anim_for_pad(pad);
+            pad_flash_[pad] = 1.0f;
+            pad_flash_grade_[pad] = HitGrade::None;
+            break;
+
         case Screen::PostureLab:
             trigger_kit_slot(physical_to_kit_slot(pad), velocity, 1.0f);
             trigger_finger_anim_for_pad(pad);
@@ -2452,7 +2752,11 @@ void Engine::on_button(Button btn, bool pressed) {
     }
 
     if (!pressed) {
-        if (btn == Button::Erase) {
+        if (btn == Button::NoteRepeat) {
+            note_repeat_held_ = false;
+            nr_accum_beats_ = 0.0f;
+            update_leds();
+        } else if (btn == Button::Erase) {
             bool should_undo = erase_held_ && !erase_used_ &&
                                screen_ == Screen::Playing &&
                                cart_.lessons[selected_lesson_].mode == LessonMode::LayerBuilder &&
@@ -2472,7 +2776,10 @@ void Engine::on_button(Button btn, bool pressed) {
     }
 
     // Physical Power button or SHIFT+STOP / SHIFT+WHEEL opens (or closes) the Power/System Modal
-    if (btn == Button::Power || (shift_held_ && (btn == Button::Stop || btn == Button::WheelPush))) {
+    // (Guard SHIFT+STOP / SHIFT+WHEEL inside Shortcut Dojo drills so it never hijacks a drill!)
+    bool in_dojo_play = (screen_ == Screen::Playing &&
+                         cart_.lessons[selected_lesson_].mode == LessonMode::ShortcutDojo);
+    if (btn == Button::Power || (!in_dojo_play && shift_held_ && (btn == Button::Stop || btn == Button::WheelPush))) {
         if (screen_ == Screen::PowerMenu) {
             if (power_confirm_) {
                 power_confirm_ = false;
@@ -2816,10 +3123,15 @@ void Engine::on_button(Button btn, bool pressed) {
                             l.notes[i].missed = false;
                             l.notes[i].ghost_played = false;
                         }
-                        mem_zero(&stats_, sizeof(stats_));
-                        stats_.total_notes = l.note_count;
-                        song_beat_ = -static_cast<float>(l.count_in_beats);
-                        last_click_beat_ = static_cast<int>(floorf_mq(song_beat_)) - 1;
+                        if (loop_section_) {
+                            song_beat_ = loop_start_beat_;
+                            last_click_beat_ = static_cast<int>(floorf_mq(song_beat_)) - 1;
+                        } else {
+                            mem_zero(&stats_, sizeof(stats_));
+                            stats_.total_notes = l.note_count;
+                            song_beat_ = -static_cast<float>(l.count_in_beats);
+                            last_click_beat_ = static_cast<int>(floorf_mq(song_beat_)) - 1;
+                        }
                     } else if (m == LessonMode::EarEcho) {
                         for (uint16_t i = 0; i < l.note_count; ++i) {
                             l.notes[i].hit = false;
@@ -2890,11 +3202,61 @@ void Engine::on_button(Button btn, bool pressed) {
             }
 
             if (m == LessonMode::LayerBuilder) {
-                if (btn == Button::Mute) {
+                if (btn == Button::PadFx) {
+                    seq_.pad_fx_view = !seq_.pad_fx_view;
+                    if (seq_.pad_fx_view) seq_.bass_16lvl = false;
+                    else {
+                        active_pad_fx_ = PadFxMode::None;
+                        audio_.set_pad_fx(PadFxMode::None, seq_.studio_bpm * speed_scale());
+                    }
+                    str_copy(seq_.feedback_msg, sizeof(seq_.feedback_msg),
+                             seq_.pad_fx_view ? "PAD FX: P1-P6 HOLD FX!" : "PAD FX DECK OFF");
+                    seq_.feedback_timer = 1.3f;
+                    audio_.trigger_click(seq_.pad_fx_view, 0.35f);
+                } else if (btn == Button::SixteenLevels) {
+                    seq_.bass_16lvl = !seq_.bass_16lvl;
+                    if (seq_.bass_16lvl) {
+                        seq_.pad_fx_view = false;
+                        active_pad_fx_ = PadFxMode::None;
+                        audio_.set_pad_fx(PadFxMode::None, seq_.studio_bpm * speed_scale());
+                    }
+                    str_copy(seq_.feedback_msg, sizeof(seq_.feedback_msg),
+                             seq_.bass_16lvl ? "16-LVL BASS KEYBOARD ON!" : "DRUM & CHORD KIT");
+                    seq_.feedback_timer = 1.2f;
+                    audio_.trigger_click(seq_.bass_16lvl, 0.35f);
+                } else if (btn == Button::KnobFx) {
+                    seq_.lofi_mode = !seq_.lofi_mode;
+                    audio_.set_studio_fx(seq_.reverb_send, seq_.delay_send,
+                                         seq_.lofi_mode ? 0.85f : 0.0f, seq_.studio_bpm * speed_scale());
+                    update_studio_mentor();
+                    str_copy(seq_.feedback_msg, sizeof(seq_.feedback_msg),
+                             seq_.lofi_mode ? "SP-1200 12-BIT CRUNCH ON!" : "CLEAN HI-FI BUS");
+                    seq_.feedback_timer = 1.2f;
+                    audio_.trigger_click(seq_.lofi_mode, 0.35f);
+                } else if (btn == Button::NoteRepeat) {
+                    if (shift_held_) {
+                        nr_div_ = static_cast<NoteRepeatDiv>((static_cast<int>(nr_div_) + 1) % 4);
+                        str_copy(seq_.feedback_msg, sizeof(seq_.feedback_msg), "REPEAT RATE: ");
+                        str_append(seq_.feedback_msg, sizeof(seq_.feedback_msg), note_repeat_name(nr_div_));
+                        seq_.feedback_timer = 1.0f;
+                        audio_.trigger_click(true, 0.30f);
+                    } else {
+                        note_repeat_held_ = true;
+                        nr_accum_beats_ = 0.0f;
+                        str_copy(seq_.feedback_msg, sizeof(seq_.feedback_msg), "HOLD PAD FOR ");
+                        str_append(seq_.feedback_msg, sizeof(seq_.feedback_msg), note_repeat_name(nr_div_));
+                        str_append(seq_.feedback_msg, sizeof(seq_.feedback_msg), " ROLL!");
+                        seq_.feedback_timer = 0.9f;
+                    }
+                } else if (btn == Button::TapTempo) {
+                    handle_tap_tempo();
+                } else if (btn == Button::Mute) {
                     b2_held_ = false;
                     b2_hold_time_ = 0.0f;
                     erase_held_ = false;
                     paused_ = false;
+                    seq_.pad_fx_view = false;
+                    seq_.bass_16lvl = false;
                     if (seq_.phase == BuilderPhase::Recording) {
                         seq_.phase = BuilderPhase::MuteJam;
                         str_copy(seq_.feedback_msg, sizeof(seq_.feedback_msg), "P9-P12 MUTE LAYERS!");
@@ -2925,12 +3287,13 @@ void Engine::on_button(Button btn, bool pressed) {
                         }
                     } else if (btn == Button::WheelPush) {
                         uint8_t ly = seq_.active_layer;
+                        int sc = (seq_.step_count >= kSeqSteps && seq_.step_count <= kSeqMaxSteps) ? seq_.step_count : kSeqSteps;
                         if (seq_.edit_cursor < 0) {
                             seq_.edit_cursor = (song_beat_ >= 0.0f)
-                                ? (static_cast<int>(floorf_mq(song_beat_ * 4.0f)) % kSeqSteps)
+                                ? (static_cast<int>(floorf_mq(song_beat_ * 4.0f)) % sc)
                                 : 0;
                         }
-                        int step = seq_.edit_cursor;
+                        int step = seq_.edit_cursor % sc;
                         if (seq_.steps[ly][step] != 0) {
                             uint16_t mask = seq_.steps[ly][step];
                             for (int slot = 0; slot < kNumPads; ++slot) {
@@ -2939,6 +3302,8 @@ void Engine::on_button(Button btn, bool pressed) {
                                 }
                             }
                             seq_.steps[ly][step] = 0;
+                            seq_.step_vel[ly][step] = 0;
+                            update_studio_mentor();
                             str_copy(seq_.feedback_msg, sizeof(seq_.feedback_msg), "STEP DELETED");
                             seq_.feedback_timer = 0.7f;
                             audio_.trigger_click(false, 0.32f);
@@ -2951,6 +3316,7 @@ void Engine::on_button(Button btn, bool pressed) {
                                 }
                             }
                             seq_.steps[ly][step] |= static_cast<uint16_t>(1u << slot);
+                            seq_.step_vel[ly][step] = 108;
                             seq_.layer_hits[ly]++;
                             save_.total_hits++;
                             if (seq_.undo_len[ly] >= kUndoCap) {
@@ -2959,7 +3325,8 @@ void Engine::on_button(Button btn, bool pressed) {
                             }
                             seq_.undo[ly][seq_.undo_len[ly]++] = {static_cast<uint8_t>(step), static_cast<uint8_t>(slot)};
                             seq_.redo_len[ly] = 0;
-                            trigger_kit_slot(slot, 105, 0.9f);
+                            update_studio_mentor();
+                            trigger_kit_slot(slot, 108, 0.9f);
                             str_copy(seq_.feedback_msg, sizeof(seq_.feedback_msg), "STEP ADDED");
                             seq_.feedback_timer = 0.7f;
                         }
@@ -3080,16 +3447,17 @@ void Engine::on_button(Button btn, bool pressed) {
                                 if (ss.loaded && ss.length > 0 && (ef == 0 || ef > ss.length)) ef = ss.length;
 
                                 if (clab_.ab_sloppy_mode) {
-                                    float max_s = (sdef.end_ms > 20.0f) ? (sdef.end_ms - 20.0f) : sdef.end_ms;
-                                    float sloppy_ms = clampf(sdef.target_ms + 38.0f, 0.0f, max_s);
+                                    // Audition YOUR actual placed chop marker so A/B compares YOUR ear vs Clean Target!
+                                    float your_ms = clab_.marker_ms[si];
                                     uint32_t sf = static_cast<uint32_t>(
-                                        clampf(sloppy_ms, 0.0f, 60000.0f) * 0.001f * static_cast<float>(kSampleRate));
+                                        clampf(your_ms, 0.0f, 60000.0f) * 0.001f * static_cast<float>(kSampleRate));
                                     if (ef > 64 && sf >= ef) sf = ef - 64;
-                                    audio_.trigger_pad_ex(slot, 0.90f, cart_.pads[slot].gain, 0.0f, 4, 1.0f, sf, ef, false);
-                                    clab_.preview_start_ms = sloppy_ms;
-                                    clab_.preview_len_ms = (sdef.end_ms > sloppy_ms) ? (sdef.end_ms - sloppy_ms) : 200.0f;
+                                    bool close = (fabsf_mq(your_ms - sdef.target_ms) <= 18.0f);
+                                    audio_.trigger_pad_ex(slot, 0.90f, cart_.pads[slot].gain, 0.0f, 4, 1.0f, sf, ef, close);
+                                    clab_.preview_start_ms = your_ms;
+                                    clab_.preview_len_ms = (sdef.end_ms > your_ms) ? (sdef.end_ms - your_ms) : 200.0f;
                                     clab_.preview_timer = clampf(clab_.preview_len_ms * 0.001f, 0.05f, 2.0f);
-                                    str_copy(clab_.feedback_msg, sizeof(clab_.feedback_msg), "B: SLOPPY (+38ms CLICK!)");
+                                    str_copy(clab_.feedback_msg, sizeof(clab_.feedback_msg), "B: HEARING YOUR CHOP");
                                 } else {
                                     uint32_t tf = static_cast<uint32_t>(
                                         clampf(sdef.target_ms, 0.0f, 60000.0f) * 0.001f * static_cast<float>(kSampleRate));
@@ -3350,6 +3718,7 @@ void Engine::on_button(Button btn, bool pressed) {
             } else {
                 if (btn == Button::Loop) {
                     loop_section_ = !loop_section_;
+                    loop_score_frozen_ = loop_section_;
                     if (loop_section_) {
                         int bar_pair = (song_beat_ >= 0.0f) ? (static_cast<int>(floorf_mq(song_beat_ / 8.0f)) * 8) : 0;
                         int max_start = (l.bars > 2) ? ((l.bars - 2) * 4) : 0;
@@ -3536,6 +3905,37 @@ void Engine::on_knob(Knob knob, uint8_t value_0_127) {
         return;
     }
 
+    // Live Studio Lab macro knobs: K1 = MPC Swing (50-72%), K2 = Space (Reverb+Dub), K3/Fader = Master Filter!
+    if (screen_ == Screen::Playing &&
+        selected_lesson_ >= 0 && selected_lesson_ < cart_.lesson_count &&
+        cart_.lessons[selected_lesson_].mode == LessonMode::LayerBuilder) {
+        if (knob == Knob::K1) {
+            seq_.swing_pct = 50.0f + floorf_mq(norm * 22.0f + 0.5f);
+            update_studio_mentor();
+            str_copy(seq_.feedback_msg, sizeof(seq_.feedback_msg), "MPC SWING: ");
+            str_append_int(seq_.feedback_msg, sizeof(seq_.feedback_msg), static_cast<int>(seq_.swing_pct));
+            str_append(seq_.feedback_msg, sizeof(seq_.feedback_msg), "%");
+            seq_.feedback_timer = 0.8f;
+            return;
+        }
+        if (knob == Knob::K2) {
+            seq_.reverb_send = norm * 0.72f;
+            seq_.delay_send = (norm > 0.45f) ? ((norm - 0.45f) * 0.75f) : 0.0f;
+            audio_.set_studio_fx(seq_.reverb_send, seq_.delay_send,
+                                 seq_.lofi_mode ? 0.85f : 0.0f, seq_.studio_bpm * speed_scale());
+            str_copy(seq_.feedback_msg, sizeof(seq_.feedback_msg), "STUDIO SPACE: ");
+            str_append_int(seq_.feedback_msg, sizeof(seq_.feedback_msg), static_cast<int>(norm * 100.0f + 0.5f));
+            str_append(seq_.feedback_msg, sizeof(seq_.feedback_msg), "%");
+            seq_.feedback_timer = 0.7f;
+            return;
+        }
+        if (knob == Knob::K3 || knob == Knob::Fader) {
+            filter_cutoff_ = norm;
+            audio_.set_filter(filter_cutoff_, 0.22f);
+            return;
+        }
+    }
+
     switch (knob) {
         case Knob::K1:
             ghost_mix_ = norm;
@@ -3544,6 +3944,7 @@ void Engine::on_knob(Knob knob, uint8_t value_0_127) {
             backing_vol_ = norm;
             break;
         case Knob::K3:
+        case Knob::Fader:
             filter_cutoff_ = norm;
             audio_.set_filter(filter_cutoff_, 0.18f);
             break;
@@ -3595,12 +3996,13 @@ void Engine::on_encoder(int delta) {
     } else if (screen_ == Screen::Playing &&
                cart_.lessons[selected_lesson_].mode == LessonMode::LayerBuilder &&
                seq_.phase == BuilderPhase::Recording) {
+        int sc = (seq_.step_count >= kSeqSteps && seq_.step_count <= kSeqMaxSteps) ? seq_.step_count : kSeqSteps;
         int dir = (delta > 0) ? 1 : -1;
         if (seq_.edit_cursor < 0) {
-            seq_.edit_cursor = (dir > 0) ? 0 : (kSeqSteps - 1);
+            seq_.edit_cursor = (dir > 0) ? 0 : (sc - 1);
         } else {
-            int d = delta % kSeqSteps;
-            seq_.edit_cursor = (seq_.edit_cursor + d + kSeqSteps) % kSeqSteps;
+            int d = delta % sc;
+            seq_.edit_cursor = (seq_.edit_cursor + d + sc) % sc;
         }
         audio_.trigger_click(false, 0.20f);
     } else if (screen_ == Screen::Playing &&
@@ -3729,7 +4131,7 @@ void Engine::update_playing_highway(float dt) {
     // Hardware LOOP button repeats a 2-bar section seamlessly until player un-loops!
     if (loop_section_ && song_beat_ >= loop_start_beat_ + 8.0f) {
         float loop_end = loop_start_beat_ + 8.0f;
-        trigger_backing_window(prev_beat, loop_end);
+        trigger_backing_window(prev_beat, loop_end - 0.0005f);
         song_beat_ = loop_start_beat_ + (song_beat_ - loop_end);
         prev_beat = loop_start_beat_ - 0.001f;
         last_click_beat_ = static_cast<int>(floorf_mq(loop_start_beat_)) - 1;
@@ -3771,8 +4173,10 @@ void Engine::update_playing_highway(float dt) {
             float late_ms = (song_beat_ - n.beat) * ms_per_beat;
             if (late_ms > kMissWindowMs) {
                 n.missed = true;
-                stats_.miss_count++;
-                stats_.combo = 0;
+                if (!loop_score_frozen_) {
+                    stats_.miss_count++;
+                    stats_.combo = 0;
+                }
                 stats_.last_grade = HitGrade::Miss;
                 stats_.last_offset_ms = late_ms;
                 stats_.grade_timer = 0.65f;
@@ -3861,33 +4265,76 @@ void Engine::update_playing_ear_detective(float dt) {
 
 void Engine::update_playing_layer_builder(float dt) {
     LessonDef& l = cart_.lessons[selected_lesson_];
-    float eff_bpm = l.bpm * speed_scale();
+    float eff_bpm = (seq_.studio_bpm >= 40.0f ? seq_.studio_bpm : l.bpm) * speed_scale();
     float beats_per_sec = eff_bpm / 60.0f;
+    int sc = (seq_.step_count >= kSeqSteps && seq_.step_count <= kSeqMaxSteps) ? seq_.step_count : kSeqSteps;
+    float loop_beats = static_cast<float>(sc) * 0.25f;
 
     float prev_beat = song_beat_;
     song_beat_ += dt * beats_per_sec;
 
-    if (song_beat_ >= 8.0f) {
-        trigger_backing_window(prev_beat, 8.0f);
-        song_beat_ -= 8.0f;
+    if (song_beat_ >= loop_beats) {
+        // Trigger remaining backing events up to wrap (modulo 8.0 beats for 2-bar backing tracks)
+        float pb_mod = prev_beat;
+        while (pb_mod >= 8.0f) pb_mod -= 8.0f;
+        trigger_backing_window(pb_mod, 7.9995f);
+        song_beat_ -= loop_beats;
         prev_beat = -0.001f;
         last_click_beat_ = -1;
         seq_.last_step = -1;
     }
 
-    trigger_backing_window(prev_beat, song_beat_);
+    // Wrap backing cleanly every 8 beats (2 bars) even when sequence is expanded to 4 bars (16 beats)!
+    if (song_beat_ >= 0.0f) {
+        int prev_2bar = (prev_beat >= 0.0f) ? static_cast<int>(floorf_mq(prev_beat / 8.0f)) : -1;
+        int cur_2bar = static_cast<int>(floorf_mq(song_beat_ / 8.0f));
+        float cur_mod = song_beat_ - static_cast<float>(cur_2bar) * 8.0f;
+        if (prev_2bar != cur_2bar) {
+            if (prev_2bar >= 0) {
+                float pm = prev_beat - static_cast<float>(prev_2bar) * 8.0f;
+                trigger_backing_window(pm, 7.9995f);
+            }
+            trigger_backing_window(-0.001f, cur_mod);
+        } else {
+            float pm = (prev_beat >= 0.0f) ? (prev_beat - static_cast<float>(cur_2bar) * 8.0f) : prev_beat;
+            trigger_backing_window(pm, cur_mod);
+        }
+    }
 
     int cur_int_beat = static_cast<int>(floorf_mq(song_beat_));
     if (cur_int_beat > last_click_beat_) {
         last_click_beat_ = cur_int_beat;
-        if (seq_.phase != BuilderPhase::MuteJam) {
+        if (seq_.phase != BuilderPhase::MuteJam && !seq_.pad_fx_view) {
             bool accent = ((cur_int_beat % 4) == 0);
-            audio_.trigger_click(accent, song_beat_ < 0.0f ? 0.48f : (accent ? 0.20f : 0.10f));
+            audio_.trigger_click(accent, song_beat_ < 0.0f ? 0.48f : (accent ? 0.16f : 0.08f));
+        }
+    }
+
+    // Real Held NOTE REPEAT with live Poly-Aftertouch velocity swells!
+    if (note_repeat_held_ && held_pad_mask_ != 0 && !seq_.pad_fx_view && !seq_.bass_16lvl) {
+        static const float kNrBeats[4] = {0.5f, 0.25f, 0.166667f, 0.125f};
+        float div_b = kNrBeats[clampi(static_cast<int>(nr_div_), 0, 3)];
+        nr_accum_beats_ += dt * beats_per_sec;
+        if (nr_accum_beats_ >= div_b) {
+            nr_accum_beats_ -= div_b;
+            for (int p = 0; p < kNumPads; ++p) {
+                if (held_pad_mask_ & (1u << p)) {
+                    uint8_t vel = (pad_pressure_[p] >= 20) ? pad_pressure_[p] : 104;
+                    handle_pad_hit_layer_builder(p, vel);
+                }
+            }
         }
     }
 
     if (song_beat_ >= 0.0f) {
-        int cur_step = static_cast<int>(floorf_mq(song_beat_ * 4.0f)) % kSeqSteps;
+        // Authentic Roger Linn / MPC Swing (50% = straight, 56-66% = delayed odd 16ths!)
+        float swing_frac = clampf(seq_.swing_pct, 50.0f, 72.0f) * 0.01f; // 0.50 .. 0.72
+        float eighth_pos = song_beat_ * 2.0f; // 1 unit = one 8th note (2 sixteenth steps)
+        int eighth_idx = static_cast<int>(floorf_mq(eighth_pos));
+        float in_eighth = eighth_pos - static_cast<float>(eighth_idx);
+        int sub = (in_eighth >= swing_frac) ? 1 : 0;
+        int cur_step = (eighth_idx * 2 + sub) % sc;
+
         if (cur_step != seq_.last_step) {
             seq_.last_step = cur_step;
             // Live erase while holding ERASE as playhead sweeps across active layer
@@ -3899,7 +4346,9 @@ void Engine::update_playing_layer_builder(float dt) {
                         if ((m & (1u << slot)) && seq_.layer_hits[aly] > 0) seq_.layer_hits[aly]--;
                     }
                     seq_.steps[aly][cur_step] = 0;
+                    seq_.step_vel[aly][cur_step] = 0;
                     erase_used_ = true;
+                    update_studio_mentor();
                     str_copy(seq_.feedback_msg, sizeof(seq_.feedback_msg), "ERASING...");
                     seq_.feedback_timer = 0.4f;
                 }
@@ -3908,9 +4357,10 @@ void Engine::update_playing_layer_builder(float dt) {
                 if (seq_.layer_muted[ly]) continue;
                 uint16_t mask = seq_.steps[ly][cur_step];
                 if (!mask) continue;
+                uint8_t vel = (seq_.step_vel[ly][cur_step] >= 12) ? seq_.step_vel[ly][cur_step] : 108;
                 for (int slot = 0; slot < kNumPads; ++slot) {
                     if (mask & (1u << slot)) {
-                        trigger_kit_slot(slot, 110, 0.95f);
+                        trigger_kit_slot(slot, vel, 0.96f);
                     }
                 }
             }
@@ -3925,9 +4375,14 @@ void Engine::update_playing_dojo(float dt) {
         dojo_.feedback_timer = clampf(dojo_.feedback_timer - dt, 0.0f, 4.0f);
     }
 
-    // Calm Study Cards mode: silent while reading; once effect_live is active, loop the track gently so you hear it!
+    // Calm Study Cards mode: auto-play backing on MUTE card so pressing MUTE actually drops the beat out!
     if (dojo_.study_mode) {
-        if (dojo_.effect_live) {
+        bool is_mute_card = false;
+        if (dojo_.step_idx < l.sub_count &&
+            static_cast<uint32_t>(l.sub_offset) + dojo_.step_idx < cart_.dojo_pool_count) {
+            is_mute_card = (cart_.dojo_pool[l.sub_offset + dojo_.step_idx].payoff_fx == 6);
+        }
+        if (dojo_.effect_live || is_mute_card) {
             float eff_bpm = l.bpm * speed_scale();
             float beats_per_sec = eff_bpm / 60.0f;
             float loop_beats = static_cast<float>(l.bars * 4);
@@ -3935,7 +4390,7 @@ void Engine::update_playing_dojo(float dt) {
             float prev_beat = song_beat_;
             song_beat_ += dt * beats_per_sec;
             if (song_beat_ >= loop_beats) {
-                if (!dojo_.mute_active) trigger_backing_window(prev_beat, loop_beats, 0.72f);
+                if (!dojo_.mute_active) trigger_backing_window(prev_beat, loop_beats - 0.0005f, 0.72f);
                 song_beat_ -= loop_beats;
                 prev_beat = -0.001f;
             }
@@ -4186,6 +4641,15 @@ void Engine::trigger_chop_slice(int slice_idx, uint8_t velocity, bool sloppy_pre
 }
 
 void Engine::handle_pad_hit_chop_lab(int physical_pad, uint8_t velocity) {
+    // In Chop Jam, upper pads (slice_count..15) unlock live drums so you can finger-drum WITH your chops!
+    if (clab_.phase == ChopPhase::Jam && physical_pad >= clab_.slice_count && physical_pad < kNumPads) {
+        int drum_slot = (physical_pad - clab_.slice_count) % 8; // Kick, Snare, Cl Hat, Op Hat, 808, Clap, Alt Hat, Ride
+        trigger_kit_slot(drum_slot, velocity, 1.0f);
+        pad_flash_[physical_pad] = 1.0f;
+        pad_flash_grade_[physical_pad] = HitGrade::None;
+        save_.total_hits++;
+        return;
+    }
     if (physical_pad < 0 || physical_pad >= clab_.slice_count) return;
     const LessonDef& l_ro = cart_.lessons[selected_lesson_];
 
@@ -4213,7 +4677,6 @@ void Engine::handle_pad_hit_chop_lab(int physical_pad, uint8_t velocity) {
 
     if (clab_.phase == ChopPhase::Jam || clab_.demo_flip) {
         save_.total_hits++;
-        stats_.score += 15;
         pad_flash_[physical_pad] = 1.0f;
         pad_flash_grade_[physical_pad] = HitGrade::None;
         return;
@@ -4261,10 +4724,9 @@ void Engine::handle_pad_hit_chop_lab(int physical_pad, uint8_t velocity) {
         stats_.grade_timer = 0.65f;
         pad_flash_[physical_pad] = 1.0f;
     } else {
-        // Zero stray-hit penalty on active chop pads: trigger slice cleanly & award +15 cosmetic bonus without breaking combo!
+        // Free chop triggers sound cleanly without breaking combo or farming mash points
         if (song_beat_ >= -0.25f) {
             save_.total_hits++;
-            stats_.score += 15;
         }
         pad_flash_[physical_pad] = 0.85f;
         pad_flash_grade_[physical_pad] = HitGrade::None;
@@ -4384,9 +4846,9 @@ void Engine::trigger_scale_pad(int pad, uint8_t velocity, bool extra_oct) {
     const ScaleLabMeta& sm = cart_.scale_pool[l.sub_offset];
     int slot = sm.base_slot;
     if (slot < 0 || slot >= kTotalSampleSlots) return;
-    int st = static_cast<int>(sm.semitones[pad]) + (static_cast<int>(slab_.octave_shift) + (extra_oct ? 1 : 0)) * 12;
+    int st = clampi(static_cast<int>(sm.semitones[pad]) + (static_cast<int>(slab_.octave_shift) + (extra_oct ? 1 : 0)) * 12, -36, 36);
     float rate = semitones_to_rate(static_cast<float>(st));
-    float vel = clampf(static_cast<float>(velocity) / 127.0f, 0.25f, 1.0f);
+    float vel = clampf(static_cast<float>(velocity) / 127.0f, 0.04f, 1.0f);
     float gain = cart_.pads[slot].gain;
     audio_.trigger_pad_ex(slot, vel, gain, 0.0f, sm.monophonic ? 3 : -1, rate, 0, 0, true);
     slab_.last_pressed_pad = pad;
@@ -4766,7 +5228,13 @@ void Engine::update_leds() {
         }
     } else if (screen_ == Screen::LessonIntro) {
         const LessonDef& l = cart_.lessons[selected_lesson_];
-        uint16_t mask = (l.mode == LessonMode::EarEcho) ? 0x000Fu : lesson_physical_mask(l);
+        uint16_t mask = lesson_physical_mask(l);
+        if (l.mode == LessonMode::ChopLab && l.sub_offset < cart_.chop_pool_count) {
+            int sc = clampi(cart_.chop_pool[l.sub_offset].slice_count, 1, 8);
+            mask = static_cast<uint16_t>((1u << sc) - 1u);
+        } else if (l.mode == LessonMode::ScaleLab || l.mode == LessonMode::KnobLab) {
+            mask = 0xFFFFu;
+        }
         float pulse = 0.42f + 0.28f * sinf_mq(time_sec_ * 5.0f);
         for (int p = 0; p < kNumPads; ++p) {
             if (!(mask & (1u << p))) continue;
@@ -4794,8 +5262,45 @@ void Engine::update_leds() {
             }
         } else if (l.mode == LessonMode::LayerBuilder) {
             if (erase_held_) btn_leds_[static_cast<int>(Button::Erase)] = 255;
+            if (note_repeat_held_) btn_leds_[static_cast<int>(Button::NoteRepeat)] = 255;
+            if (seq_.pad_fx_view) btn_leds_[static_cast<int>(Button::PadFx)] = 255;
+            if (seq_.bass_16lvl) btn_leds_[static_cast<int>(Button::SixteenLevels)] = 255;
+            if (seq_.lofi_mode) btn_leds_[static_cast<int>(Button::KnobFx)] = 255;
 
-            if (seq_.phase == BuilderPhase::MuteJam) {
+            if (seq_.pad_fx_view) {
+                static const Rgb kFxCols[6] = {
+                    {0, 224, 255}, {0, 224, 255}, {0, 224, 255},
+                    {255, 60, 80}, {48, 232, 124}, {255, 176, 40},
+                };
+                for (int p = 0; p < 6; ++p) {
+                    bool active = (static_cast<int>(active_pad_fx_) == p + 1);
+                    float sc = active ? 1.0f : 0.48f;
+                    pad_leds_255_[p][0] = static_cast<uint8_t>(kFxCols[p].r * sc);
+                    pad_leds_255_[p][1] = static_cast<uint8_t>(kFxCols[p].g * sc);
+                    pad_leds_255_[p][2] = static_cast<uint8_t>(kFxCols[p].b * sc);
+                }
+                for (int ly = 0; ly < 4; ++ly) {
+                    int p = 8 + ly;
+                    Rgb col = builder_layer_color(l.sample_first, ly);
+                    float sc = seq_.layer_muted[ly] ? 0.12f : 0.72f;
+                    pad_leds_255_[p][0] = static_cast<uint8_t>(col.r * sc);
+                    pad_leds_255_[p][1] = static_cast<uint8_t>(col.g * sc);
+                    pad_leds_255_[p][2] = static_cast<uint8_t>(col.b * sc);
+                }
+                for (int p = 12; p < 16; ++p) {
+                    pad_leds_255_[p][0] = 35; pad_leds_255_[p][1] = 110; pad_leds_255_[p][2] = 48;
+                }
+            } else if (seq_.bass_16lvl) {
+                for (int p = 0; p < kNumPads; ++p) {
+                    bool is_root = (p == 0 || p == 5 || p == 10 || p == 15);
+                    bool is_5th = (p == 3 || p == 8 || p == 13);
+                    Rgb col = is_root ? Rgb{255, 200, 30} : (is_5th ? Rgb{0, 224, 255} : Rgb{92, 130, 255});
+                    float sc = is_root ? 0.85f : (is_5th ? 0.58f : 0.34f);
+                    pad_leds_255_[p][0] = static_cast<uint8_t>(col.r * sc);
+                    pad_leds_255_[p][1] = static_cast<uint8_t>(col.g * sc);
+                    pad_leds_255_[p][2] = static_cast<uint8_t>(col.b * sc);
+                }
+            } else if (seq_.phase == BuilderPhase::MuteJam) {
                 btn_leds_[static_cast<int>(Button::Mute)] = 255;
                 for (int ly = 0; ly < 4; ++ly) {
                     int p = 8 + ly;
@@ -4825,7 +5330,7 @@ void Engine::update_leds() {
                     }
                 }
                 uint8_t ly = seq_.active_layer;
-                uint16_t allowed = builder_layer_allowed_phys_mask(l.sample_first, ly);
+                uint16_t allowed = seq_.strict_mode ? builder_layer_allowed_phys_mask(l.sample_first, ly) : 0xFFFFu;
                 Rgb lcol = builder_layer_color(l.sample_first, ly);
                 int role = builder_layer_role(l.sample_first, ly);
 

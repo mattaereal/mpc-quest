@@ -1521,6 +1521,149 @@ int test_playtest_overhaul_fixes() {
     return 0;
 }
 
+int test_v07_studio_groovebox_and_dsp() {
+    // 1. Direct DSP stability across 3-bus Sidechain, Plate Reverb, Dub Delay, Lo-Fi, Beat Repeat & Tape Stop
+    {
+        static mq::AudioEngine audio;
+        static mq::Cartridge cart;
+        audio.init();
+        mq::load_builtin_cartridge(cart);
+        audio.ensure_synth_fallbacks(cart.pads);
+        audio.set_studio_fx(0.45f, 0.35f, 0.80f, 118.0f);
+        audio.trigger_pad(0, 1.0f, 1.0f, 0.0f, -1);   // Kick -> sidechain
+        audio.trigger_pad(1, 0.35f, 1.0f, 0.0f, -1);  // Soft ghost snare -> velocity LPF + reverb
+        audio.trigger_pad(12, 0.90f, 1.0f, 0.0f, 2);  // Chord -> melodic bus + reverb/delay
+        float ol[256], orr[256];
+        double energy = 0.0;
+        const mq::PadFxMode fx_modes[5] = {
+            mq::PadFxMode::None, mq::PadFxMode::Repeat16, mq::PadFxMode::TapeStop,
+            mq::PadFxMode::DubThrow, mq::PadFxMode::Lofi12Bit
+        };
+        for (int m = 0; m < 5; ++m) {
+            audio.set_pad_fx(fx_modes[m], 118.0f);
+            for (int b = 0; b < 6; ++b) {
+                audio.render(ol, orr, 256);
+                for (int i = 0; i < 256; ++i) {
+                    CHECK(isfinite(ol[i]) && isfinite(orr[i]));
+                    CHECK(fabsf(ol[i]) <= 1.0f && fabsf(orr[i]) <= 1.0f);
+                    energy += static_cast<double>(ol[i]) * ol[i] + static_cast<double>(orr[i]) * orr[i];
+                }
+            }
+        }
+        CHECK(energy > 0.05);
+        audio.set_pad_fx(mq::PadFxMode::None, 118.0f);
+    }
+
+    // 2. Full Studio Lab Groovebox test: Free 16-pad unlock, real velocity, Swing, 4-bar Double Seq, Pad FX, 16-Lvl, Note Repeat + Aftertouch, Tap Tempo
+    static mq::Engine eng;
+    static uint32_t fb[mq::kScreenW * mq::kScreenH];
+    eng.init();
+    eng.skip_boot();
+
+    uint8_t* j1 = nullptr; size_t l1 = 0;
+    CHECK(read_all("cartridges/01-day-one-beats/cartridge.json", &j1, &l1));
+    CHECK(eng.load_cartridge_json(reinterpret_cast<const char*>(j1), l1));
+    free(j1);
+    load_cartridge_wavs_from_dir(eng, "cartridges/01-day-one-beats");
+
+    open_hub_via_coverflow(eng, 2); // Studio Lab (Beat Builder)
+    eng.on_button(mq::Button::B3, true); // Intro
+    eng.on_button(mq::Button::B2, true); // Toggle FREE Studio
+    CHECK(!eng.builder_strict_default());
+    eng.on_button(mq::Button::B3, true); // Start!
+    CHECK(eng.screen() == mq::Screen::Playing);
+    for (int i = 0; i < 300; ++i) eng.tick(0.01f);
+
+    // Free Studio unlocks ALL 16 pads (e.g. Pad 6 Clap = index 5, Pad 4 Open Hat = index 3) + preserves real velocity!
+    eng.on_pad(5, 42, true);  // Soft ghost Clap
+    eng.on_pad(5, 0, false);
+    CHECK(eng.seq().layer_hits[0] >= 1);
+    bool found_ghost_vel = false;
+    for (int s = 0; s < mq::kSeqSteps; ++s) {
+        if (eng.seq().steps[0][s] & (1u << 5)) {
+            CHECK(eng.seq().step_vel[0][s] == 42);
+            found_ghost_vel = true;
+        }
+    }
+    CHECK(found_ghost_vel);
+
+    // K1 adjusts real MPC Swing (50..72%)!
+    eng.on_knob(mq::Knob::K1, 100);
+    CHECK(eng.seq().swing_pct >= 64.0f);
+    CHECK((eng.seq().mentor_mask & 0x08u) != 0);
+
+    // SHIFT + Pad 3 (DOUBLE SEQ) expands 2 bars (32 steps) -> 4 bars (64 steps)!
+    CHECK(eng.seq().step_count == 32);
+    eng.on_button(mq::Button::Shift, true);
+    eng.on_pad(2, 110, true);
+    eng.on_pad(2, 0, false);
+    eng.on_button(mq::Button::Shift, false);
+    CHECK(eng.seq().step_count == 64);
+
+    // TAP TEMPO (3 taps at 0.50s -> 120 BPM!)
+    eng.on_button(mq::Button::TapTempo, true);
+    eng.on_button(mq::Button::TapTempo, false);
+    for (int i = 0; i < 50; ++i) eng.tick(0.01f);
+    eng.on_button(mq::Button::TapTempo, true);
+    eng.on_button(mq::Button::TapTempo, false);
+    for (int i = 0; i < 50; ++i) eng.tick(0.01f);
+    eng.on_button(mq::Button::TapTempo, true);
+    eng.on_button(mq::Button::TapTempo, false);
+    CHECK(fabsf(eng.seq().studio_bpm - 120.0f) <= 2.0f);
+
+    // PAD FX Performance Deck: momentary hold P1 -> Repeat8, release P1 -> None!
+    eng.on_button(mq::Button::PadFx, true);
+    CHECK(eng.seq().pad_fx_view);
+    eng.on_pad(0, 110, true);
+    CHECK(eng.active_pad_fx() == mq::PadFxMode::Repeat8);
+    eng.render_frame(fb);
+    eng.on_pad(0, 0, false);
+    CHECK(eng.active_pad_fx() == mq::PadFxMode::None);
+    eng.on_button(mq::Button::PadFx, true); // Exit Pad FX
+    CHECK(!eng.seq().pad_fx_view);
+
+    // 16 LEVELS Bass Keyboard right inside Studio!
+    eng.on_button(mq::Button::SixteenLevels, true);
+    CHECK(eng.seq().bass_16lvl);
+    eng.on_pad(5, 112, true);
+    eng.on_pad(5, 0, false);
+    eng.render_frame(fb);
+    eng.on_button(mq::Button::SixteenLevels, true);
+    CHECK(!eng.seq().bass_16lvl);
+
+    // NOTE REPEAT + Poly-Aftertouch rolls!
+    uint16_t hits_before = eng.seq().layer_hits[0];
+    eng.on_button(mq::Button::NoteRepeat, true);
+    eng.on_pad(2, 95, true);
+    eng.on_aftertouch(2, 122);
+    for (int i = 0; i < 45; ++i) eng.tick(0.01f);
+    eng.on_pad(2, 0, false);
+    eng.on_button(mq::Button::NoteRepeat, false);
+    CHECK(eng.seq().layer_hits[0] > hits_before);
+
+    // 4-Bar Swing + Velocity WAV Export succeeds cleanly!
+    static uint8_t wav_out[1600u * 1024u];
+    size_t wsz = mq::export_project_wav(eng, 2, wav_out, sizeof(wav_out));
+    CHECK(wsz > 44 && memcmp(wav_out, "RIFF", 4) == 0);
+
+    // 3. Beat Highway Stray-Hit Penalty prevents mashing for S rank!
+    eng.on_button(mq::Button::B1, true);
+    eng.on_button(mq::Button::B1, true);
+    open_hub_via_coverflow(eng, 0); // Beat Highway
+    eng.on_button(mq::Button::B3, true);
+    eng.on_button(mq::Button::B3, true);
+    for (int i = 0; i < 220; ++i) eng.tick(0.01f);
+    uint16_t strays0 = eng.stats().stray_hits;
+    for (int m = 0; m < 8; ++m) {
+        eng.on_pad(11, 100, true); // Off-beat irrelevant pad mash
+        eng.on_pad(11, 0, false);
+    }
+    CHECK(eng.stats().stray_hits > strays0);
+
+    puts("[PASS] v0.7 Studio Groovebox: 3-bus DSP, MPC Swing, Velocity, 4-Bar, Pad FX, 16-Lvl, NoteRepeat & TapTempo");
+    return 0;
+}
+
 } // namespace
 
 int main() {
@@ -1537,6 +1680,7 @@ int main() {
     if (test_scale_lab_16_levels_pitch_and_stages() != 0) return 1;
     if (test_sandbox_wav_xpm_export_and_multi_cartridge() != 0) return 1;
     if (test_playtest_overhaul_fixes() != 0) return 1;
-    puts("ALL MPC QUEST V0.6 CORE TESTS PASSED!");
+    if (test_v07_studio_groovebox_and_dsp() != 0) return 1;
+    puts("ALL MPC QUEST V0.7 CORE TESTS PASSED!");
     return 0;
 }
