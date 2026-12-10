@@ -197,18 +197,22 @@ int main(int argc, char** argv) {
         last_tick = now;
         engine.tick(dt);
 
-        uint8_t leds[mq::kNumPads][3];
-        engine.get_pad_leds_127(leds);
-        surface.sync_pad_leds(leds);
-
         if (now - last_frame >= kFrameInterval) {
             last_frame = now;
+            uint8_t leds[mq::kNumPads][3];
+            engine.get_pad_leds_127(leds);
+            surface.sync_pad_leds(leds);
+
+            uint8_t btn_leds[static_cast<int>(mq::Button::Count)];
+            engine.get_button_leds(btn_leds);
+            surface.sync_button_leds(btn_leds);
+
             engine.render_frame(fb);
             display.present_xrgb8888(fb);
         }
 
         if (save_path && engine.consume_save_dirty()) {
-            char sjson[4096];
+            char sjson[8192];
             size_t n = engine.export_save_json(sjson, sizeof(sjson));
             if (n > 0) write_file_bytes(save_path, sjson, n);
         }
@@ -218,7 +222,7 @@ int main(int argc, char** argv) {
 
     mq::ExitAction action = engine.exit_action();
     if (save_path && engine.consume_save_dirty()) {
-        char sjson[4096];
+        char sjson[8192];
         size_t n = engine.export_save_json(sjson, sizeof(sjson));
         if (n > 0) write_file_bytes(save_path, sjson, n);
     }

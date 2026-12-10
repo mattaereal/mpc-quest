@@ -10,7 +10,7 @@ namespace mq {
 class Engine {
 public:
     void init();
-    void skip_boot(); // Helper for unit tests or instant skip
+    void skip_boot();
 
     bool load_cartridge_json(const char* json, size_t len);
     bool load_pad_wav(int slot, const uint8_t* data, size_t size);
@@ -38,29 +38,32 @@ public:
     const RunStats& stats() const { return stats_; }
     const LayerSeqState& seq() const { return seq_; }
     const EarState& ear() const { return ear_; }
+    const DojoState& dojo() const { return dojo_; }
+    const KnobLabState& knob_lab() const { return klab_; }
 
     void get_pad_leds_127(uint8_t out_rgb[kNumPads][3]) const;
     void get_pad_leds_255(uint8_t out_rgb[kNumPads][3]) const;
+    void get_button_leds(uint8_t out_btn[static_cast<int>(Button::Count)]) const;
 
     Screen screen() const { return screen_; }
     ChallengeHub active_hub() const { return active_hub_; }
     PadLayout layout() const { return layout_; }
     const char* layout_name() const { return layout_ == PadLayout::Mirrored ? "MIRRORED" : "STANDARD"; }
     bool builder_strict_default() const { return builder_strict_; }
+    bool knob_blind_default() const { return knob_blind_; }
+    bool is_paused() const { return paused_; }
 
     int physical_to_kit_slot(int physical_pad) const;
     const char* physical_pad_label(int physical_pad) const;
-    // Piano finger code for a physical pad in current layout ("L2", "L1", "R1", "R2", etc.)
     const char* physical_pad_finger(int physical_pad) const;
-    // Finger index 0..9 (0=L5 pinky .. 4=L1 thumb, 5=R1 thumb .. 9=R5 pinky)
     int physical_pad_finger_idx(int physical_pad) const;
     uint16_t lesson_physical_mask(const LessonDef& l) const;
 
-    // Mode-filtered lesson list for current ChallengeHub
     int hub_lesson_count() const;
     int hub_lesson_at(int list_pos) const;
     int selected_lesson() const { return selected_lesson_; }
     bool is_lesson_unlocked(int idx) const;
+    const LessonProgress* progress_for_lesson(int idx) const;
     bool is_watch_mode() const { return watch_mode_; }
     float song_beat() const { return song_beat_; }
     float speed_scale() const { return kSpeedPresets[speed_idx_]; }
@@ -70,6 +73,7 @@ public:
     float filter_cutoff() const { return filter_cutoff_; }
     bool quit_requested() const { return exit_action_ != ExitAction::None; }
     ExitAction exit_action() const { return exit_action_; }
+    void clear_exit_action() { exit_action_ = ExitAction::None; }
     float time_sec() const { return time_sec_; }
     float boot_progress() const { return clampf_inline(boot_timer_ / kBootDuration, 0.0f, 1.0f); }
     float transition_timer() const { return transition_timer_; }
@@ -78,15 +82,20 @@ public:
         return (finger_0_9 >= 0 && finger_0_9 < 10) ? finger_anim_[finger_0_9] : 0.0f;
     }
 
-    // Visual feedback state for renderer
+    // Dynamic knob labels for Browser Simulator HUD
+    const char* knob_hud_label(int k_idx_0_2) const;
+
     float lane_flash(int lane) const { return (lane >= 0 && lane < 4) ? lane_flash_[lane] : 0.0f; }
     uint32_t lane_flash_color(int lane) const { return (lane >= 0 && lane < 4) ? lane_flash_color_[lane] : 0xFFFFFFFFu; }
     float pad_flash(int pad) const { return (pad >= 0 && pad < 16) ? pad_flash_[pad] : 0.0f; }
     HitGrade pad_flash_grade(int pad) const { return (pad >= 0 && pad < 16) ? pad_flash_grade_[pad] : HitGrade::None; }
 
-    // Layer Builder helper: returns layer title & recipe prompt for layer 0..3
+    // Beat Builder instrument role & color helpers (100% locked across screen & physical pads!)
+    static int builder_layer_role(bool sample_first, int layer); // returns 0=Kick, 1=Snare, 2=Hat, 3=Chord
+    static Rgb builder_layer_color(bool sample_first, int layer);
     static const char* builder_layer_name(bool sample_first, int layer);
     static const char* builder_layer_prompt(bool sample_first, int layer);
+    uint16_t builder_layer_allowed_phys_mask(bool sample_first, int layer) const;
     bool builder_layer_recipe_complete(int layer) const;
     Rank current_run_rank() const;
     uint8_t current_run_accuracy() const;
@@ -103,6 +112,8 @@ public:
     static int combo_multiplier(uint16_t combo);
     static Rank compute_rank(uint16_t perfect, uint16_t good, uint16_t miss, uint16_t total);
     static uint8_t compute_accuracy(uint16_t perfect, uint16_t good, uint16_t total);
+    static const char* button_short_name(Button btn);
+    static const char* fx_param_name(KnobFxParam fx);
 
 private:
     static float clampf_inline(float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); }
@@ -112,35 +123,53 @@ private:
     void build_recipe_targets(const LessonDef& l);
     void start_lesson(int idx, bool watch_only);
     void finish_lesson();
+    void leave_playing_to_map();
     void update_playing(float dt);
     void update_playing_highway(float dt);
     void update_playing_ear_detective(float dt);
     void update_playing_layer_builder(float dt);
+    void update_playing_dojo(float dt);
+    void update_playing_knob_lab(float dt);
     void update_posture_lab(float dt);
-    void update_pad_leds();
+    void update_leds();
     void handle_pad_hit_highway(int physical_pad, uint8_t velocity);
     void handle_pad_hit_ear_detective(int physical_pad, uint8_t velocity);
     void handle_pad_hit_layer_builder(int physical_pad, uint8_t velocity);
+    void handle_dojo_input(Button btn, int physical_pad);
+    void trigger_dojo_payoff(uint8_t payoff_fx);
+    void init_knob_stage(uint16_t stage_idx);
+    void apply_knob_lab_fx(bool use_target_preview);
+    float get_knob_lab_fx_val(KnobFxParam fx) const;
+    void set_knob_lab_fx_val(KnobFxParam fx, float norm);
     void trigger_kit_slot(int slot, uint8_t velocity, float extra_gain = 1.0f);
-    void trigger_backing_window(float prev_beat, float cur_beat);
+    void trigger_backing_window(float prev_beat, float cur_beat, float gain_override = -1.0f);
     void trigger_finger_anim_for_pad(int physical_pad);
     int kit_slot_to_builder_layer(bool sample_first, int kit_slot) const;
+    LessonProgress& get_or_create_progress(const char* lesson_id, int fallback_idx);
+    void builder_undo();
+    void builder_redo();
+    void builder_clear_layer(uint8_t ly);
 
     static constexpr float kSpeedPresets[3] = {0.60f, 0.80f, 1.00f};
     static constexpr int kSpeedPercents[3] = {60, 80, 100};
 
     AudioEngine audio_;
     Cartridge cart_;
+    Cartridge staging_cart_; // Off-stack staging buffer for safe JSON parsing!
     SaveData save_;
     RunStats stats_;
     LayerSeqState seq_;
     EarState ear_;
+    DojoState dojo_;
+    KnobLabState klab_;
 
     Screen screen_;
     Screen prev_screen_;
     ChallengeHub active_hub_;
     PadLayout layout_;
     bool builder_strict_;
+    bool knob_blind_;
+    bool paused_;
     int selected_lesson_;
 
     bool watch_mode_;
@@ -150,7 +179,17 @@ private:
     float filter_cutoff_;
     float main_vol_;
 
+    // Snapshot of performance mix before entering Knob Lab
+    bool mix_saved_;
+    float saved_ghost_mix_;
+    float saved_backing_vol_;
+    float saved_filter_cutoff_;
+    uint8_t raw_knobs_[5];
+
     bool shift_held_;
+    bool erase_held_;
+    bool erase_used_;
+    bool dojo_stage_manual_;
     bool b2_held_;
     float b2_hold_time_;
     ExitAction exit_action_;
@@ -162,7 +201,6 @@ private:
     float song_beat_;
     int last_click_beat_;
 
-    // Posture Lab warmup groove state
     bool lab_warmup_active_;
     float lab_beat_;
     int lab_last_step_;
@@ -171,8 +209,9 @@ private:
     uint32_t lane_flash_color_[kNumLanes];
     float pad_flash_[kNumPads];
     HitGrade pad_flash_grade_[kNumPads];
-    float finger_anim_[10]; // 0=L5 .. 4=L1, 5=R1 .. 9=R5
+    float finger_anim_[10];
     uint8_t pad_leds_255_[kNumPads][3];
+    uint8_t btn_leds_[static_cast<int>(Button::Count)];
 };
 
 } // namespace mq

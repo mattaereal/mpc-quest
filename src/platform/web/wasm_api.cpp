@@ -13,6 +13,7 @@ mq::Engine g_engine;
 uint32_t g_fb_xrgb[mq::kScreenW * mq::kScreenH];
 uint8_t g_fb_rgba[mq::kScreenW * mq::kScreenH * 4];
 uint8_t g_pad_leds[mq::kNumPads * 3];
+uint8_t g_btn_leds[static_cast<int>(mq::Button::Count)];
 
 constexpr uint32_t kIoBufCap = 1024u * 1024u; // 1 MB transfer buffer
 uint8_t g_io_buf[kIoBufCap];
@@ -160,6 +161,29 @@ MQ_EXPORT uint8_t* mq_get_pad_leds() {
         g_pad_leds[i * 3 + 2] = rgb[i][2];
     }
     return g_pad_leds;
+}
+
+MQ_EXPORT uint8_t* mq_get_button_leds() {
+    g_engine.get_button_leds(g_btn_leds);
+    return g_btn_leds;
+}
+
+MQ_EXPORT uint32_t mq_get_knob_label(int k_idx) {
+    if (k_idx < 0 || k_idx > 2) return 0;
+    const char* p = g_engine.knob_hud_label(k_idx);
+    size_t n = mq::str_len(p);
+    if (n >= kIoBufCap) n = kIoBufCap - 1;
+    mq::mem_copy(g_io_buf, p, n);
+    g_io_buf[n] = 0;
+    return static_cast<uint32_t>(n);
+}
+
+MQ_EXPORT int mq_get_exit_action() {
+    return static_cast<int>(g_engine.exit_action());
+}
+
+MQ_EXPORT void mq_clear_exit_action() {
+    g_engine.clear_exit_action();
 }
 
 MQ_EXPORT void mq_render_audio(int frames) {

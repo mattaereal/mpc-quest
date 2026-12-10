@@ -52,10 +52,10 @@
     "lessons": {
       "type": "array",
       "minItems": 1,
-      "maxItems": 16,
+      "maxItems": 24,
       "items": {
         "type": "object",
-        "required": ["id", "title", "tier", "bpm", "bars", "notes"],
+        "required": ["id", "title", "tier", "bpm", "bars"],
         "properties": {
           "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,30}$" },
           "title": { "type": "string", "minLength": 1, "maxLength": 32 },
@@ -94,8 +94,110 @@
                 "vel": { "type": "integer", "minimum": 1, "maximum": 127 }
               }
             }
+          },
+          "shortcuts": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 128,
+            "items": {
+              "type": "object",
+              "required": ["scenario", "feature", "hint", "button"],
+              "properties": {
+                "scenario": { "type": "string", "minLength": 1, "maxLength": 42 },
+                "feature": { "type": "string", "minLength": 1, "maxLength": 20 },
+                "hint": { "type": "string", "minLength": 1, "maxLength": 16 },
+                "button": {
+                  "type": "string",
+                  "enum": [
+                    "sample_select",
+                    "erase",
+                    "note_repeat",
+                    "chop",
+                    "sixteen_levels",
+                    "mute",
+                    "loop",
+                    "pad_bank",
+                    "pad_fx",
+                    "knob_fx",
+                    "sample",
+                    "seq",
+                    "tap_tempo",
+                    "pad"
+                  ]
+                },
+                "pad": { "type": "integer", "minimum": 0, "maximum": 15 },
+                "shift": { "type": "boolean" },
+                "time": { "type": "number", "minimum": 0.0, "maximum": 30.0 },
+                "payoff": { "type": "integer", "minimum": 0, "maximum": 12 }
+              },
+              "if": {
+                "properties": { "button": { "const": "pad" } },
+                "required": ["button"]
+              },
+              "then": {
+                "required": ["pad"]
+              }
+            }
+          },
+          "targets": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 64,
+            "items": {
+              "type": "object",
+              "required": ["label", "cue", "knob", "fx", "target"],
+              "properties": {
+                "label": { "type": "string", "minLength": 1, "maxLength": 24 },
+                "cue": { "type": "string", "minLength": 1, "maxLength": 40 },
+                "knob": { "type": "string", "enum": ["k1", "k2", "k3"] },
+                "fx": { "type": "string", "enum": ["lpf", "reso", "hpf", "pan", "gate_rate", "gate_depth"] },
+                "target": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+                "tol": { "type": "number", "minimum": 0.02, "maximum": 0.35 },
+                "hold": { "type": "number", "minimum": 0.1, "maximum": 5.0 },
+                "knob2": { "type": "string", "enum": ["k1", "k2", "k3"] },
+                "fx2": { "type": "string", "enum": ["lpf", "reso", "hpf", "pan", "gate_rate", "gate_depth"] },
+                "target2": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+                "init_lpf": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+                "init_reso": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+                "init_hpf": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+                "init_pan": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+                "init_gate_rate": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+                "init_gate_depth": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+                "headphones": { "type": "boolean" }
+              },
+              "dependentRequired": {
+                "knob2": ["fx2", "target2"],
+                "fx2": ["knob2", "target2"],
+                "target2": ["knob2", "fx2"]
+              }
+            }
           }
-        }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": { "mode": { "const": "shortcut_dojo" } },
+              "required": ["mode"]
+            },
+            "then": { "required": ["shortcuts"] }
+          },
+          {
+            "if": {
+              "properties": { "mode": { "const": "knob_lab" } },
+              "required": ["mode"]
+            },
+            "then": { "required": ["targets"] }
+          },
+          {
+            "if": {
+              "not": {
+                "properties": { "mode": { "enum": ["shortcut_dojo", "knob_lab"] } },
+                "required": ["mode"]
+              }
+            },
+            "then": { "required": ["notes"] }
+          }
+        ]
       }
     }
   }

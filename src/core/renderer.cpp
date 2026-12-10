@@ -215,6 +215,19 @@ private:
     uint32_t* fb_;
 };
 
+bool str_contains_ci(const char* hay, const char* needle) {
+    if (!hay || !needle || !needle[0]) return false;
+    for (size_t i = 0; hay[i]; ++i) {
+        size_t j = 0;
+        while (needle[j] && hay[i + j] &&
+               to_upper_ascii(hay[i + j]) == to_upper_ascii(needle[j])) {
+            ++j;
+        }
+        if (!needle[j]) return true;
+    }
+    return false;
+}
+
 uint32_t rank_color(Rank r) {
     switch (r) {
         case Rank::S: return kColGold;
@@ -231,6 +244,8 @@ const char* hub_title(ChallengeHub h) {
         case ChallengeHub::EarDetective: return "EAR DETECTIVE";
         case ChallengeHub::BeatBuilder: return "BEAT BUILDER";
         case ChallengeHub::PostureLab: return "POSTURE LAB";
+        case ChallengeHub::ShortcutDojo: return "SHORTCUT DOJO";
+        case ChallengeHub::KnobLab: return "KNOB & FX LAB";
         default: return "MPC QUEST";
     }
 }
@@ -265,7 +280,7 @@ void draw_boot_screen(Canvas& c, const Engine& e) {
     }
 
     // Terminal boot status lines
-    c.draw_text_center(160, 144, "MPC QUEST OS  v0.3.0", kColText, 1);
+    c.draw_text_center(160, 144, "MPC QUEST OS  v0.4.0", kColText, 1);
     if (p < 0.40f) {
         c.draw_text_center(160, 160, "> MOUNTING AC50 DRM + MIDI...", kColDim, 1);
     } else if (p < 0.78f) {
@@ -283,12 +298,12 @@ void draw_boot_screen(Canvas& c, const Engine& e) {
 }
 
 void draw_mode_select(Canvas& c, const Engine& e) {
-    // Top bar with tiny lotus icon
-    c.fill_rect(0, 0, kScreenW, 24, rgb32(14, 18, 28));
-    c.fill_rect(0, 23, kScreenW, 1, kColCrimson);
-    c.draw_text(8, 8, "MPC QUEST OS", kColCrimson, 1);
-    c.draw_text(92, 8, "CHOOSE MODE", kColText, 1);
-    c.draw_text_right(312, 8, e.layout_name(), kColAmber, 1);
+    // Top bar (y=0..21)
+    c.fill_rect(0, 0, kScreenW, 22, rgb32(14, 18, 28));
+    c.fill_rect(0, 21, kScreenW, 1, kColCrimson);
+    c.draw_text(8, 7, "MPC QUEST OS", kColCrimson, 1);
+    c.draw_text(92, 7, "CHOOSE MODE", kColText, 1);
+    c.draw_text_right(312, 7, e.layout_name(), kColAmber, 1);
 
     struct Card {
         const char* pad;
@@ -297,21 +312,23 @@ void draw_mode_select(Canvas& c, const Engine& e) {
         const char* line2;
         uint32_t col;
     };
-    const Card cards[4] = {
-        {"P1", "1. BEAT HIGHWAY", "Guitar Hero tracks", "Day-1 to Liquid DnB", to_col(kRowColors[0])},
-        {"P2", "2. EAR DETECTIVE", "Listen & mimic beats", "4-step Hint Ladder", to_col(kRowColors[1])},
-        {"P3", "3. BEAT BUILDER", "Record layer by layer", "Strict/Free + Mute Jam", to_col(kRowColors[2])},
-        {"P4", "4. POSTURE LAB", "2-Hand POV fingers", "Standard vs Mirrored", to_col(kRowColors[3])},
+    const Card cards[6] = {
+        {"P1", "1. BEAT HIGHWAY", "Guitar Hero tracks", "Day-1 to Liquid DnB", to_col(kHubColors[0])},
+        {"P2", "2. EAR DETECTIVE", "Listen & mimic", "4-step Hint Ladder", to_col(kHubColors[1])},
+        {"P3", "3. BEAT BUILDER", "Layer sequencer", "Strict/Free + Mute", to_col(kHubColors[2])},
+        {"P4", "4. POSTURE LAB", "2-Hand POV fingers", "Std vs Mirrored", to_col(kHubColors[3])},
+        {"P5", "5. SHORTCUT DOJO", "MPC 1.4 shortcuts", "Real beat scenarios", to_col(kHubColors[4])},
+        {"P6", "6. KNOB & FX LAB", "Filter/Pan/Gate", "Ear target training", to_col(kHubColors[5])},
     };
 
     int sel = static_cast<int>(e.active_hub());
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 6; ++i) {
         int col = i & 1;
         int row = i >> 1;
-        int x = 10 + col * 154;
-        int y = 34 + row * 86;
-        int w = 146;
-        int h = 78;
+        int x = (col == 0) ? 8 : 163;
+        int y = 26 + row * 61; // 26, 87, 148
+        int w = 149;
+        int h = 56;
         bool active = (i == sel);
 
         c.fill_rect(x, y, w, h, active ? scale_col(cards[i].col, 0.22f) : kColPanel);
@@ -321,17 +338,17 @@ void draw_mode_select(Canvas& c, const Engine& e) {
             c.draw_rect(x - 1, y - 1, w + 2, h + 2, scale_col(rgb32(255, 255, 255), pulse));
         }
 
-        // Pad badge pill
-        c.fill_rect(x + 6, y + 6, 20, 11, scale_col(cards[i].col, 0.35f));
-        c.draw_rect(x + 6, y + 6, 20, 11, cards[i].col);
-        c.draw_text_center(x + 16, y + 8, cards[i].pad, rgb32(255, 255, 255), 1);
+        // Pad badge pill + Title on top row
+        c.fill_rect(x + 5, y + 5, 18, 11, scale_col(cards[i].col, 0.35f));
+        c.draw_rect(x + 5, y + 5, 18, 11, cards[i].col);
+        c.draw_text_center(x + 14, y + 7, cards[i].pad, rgb32(255, 255, 255), 1);
 
-        c.draw_text(x + 6, y + 24, cards[i].title, cards[i].col, 1);
-        c.draw_text(x + 6, y + 42, cards[i].line1, kColText, 1);
-        c.draw_text(x + 6, y + 55, cards[i].line2, kColDim, 1);
+        c.draw_text(x + 26, y + 7, cards[i].title, cards[i].col, 1, 20);
+        c.draw_text(x + 6, y + 24, cards[i].line1, kColText, 1, 23);
+        c.draw_text(x + 6, y + 38, cards[i].line2, kColDim, 1, 23);
     }
 
-    c.draw_text_center(160, 208, "TAP PADS 1-4 OR WHEEL  |  POWER/SHIFT+P1: MENU", kColDim, 1);
+    c.draw_text_center(160, 211, "PADS 1-6 OR WHEEL | POWER/SHIFT+STOP: MENU", kColDim, 1);
 
     char b2lbl[20] = "B2:";
     str_append(b2lbl, sizeof(b2lbl), e.layout() == PadLayout::Mirrored ? "MIRROR" : "STD MAP");
@@ -340,7 +357,6 @@ void draw_mode_select(Canvas& c, const Engine& e) {
 
 void draw_campaign_map(Canvas& c, const Engine& e) {
     const Cartridge& cart = e.cartridge();
-    const SaveData& save = e.save();
 
     c.fill_rect(0, 0, kScreenW, 20, rgb32(14, 20, 32));
     c.fill_rect(0, 19, kScreenW, 1, kColBorder);
@@ -385,7 +401,8 @@ void draw_campaign_map(Canvas& c, const Engine& e) {
                 if (!unlocked) {
                     c.draw_text_center(px + cell / 2, py + 15, "LOCK", rgb32(84, 92, 110), 1);
                 } else {
-                    Rank r = save.lessons[lidx].best_rank;
+                    const LessonProgress* lp = e.progress_for_lesson(lidx);
+                    Rank r = lp ? lp->best_rank : Rank::None;
                     if (r != Rank::None) {
                         c.draw_text_center(px + cell / 2, py + 12, rank_to_str(r), rank_color(r), 2);
                     } else {
@@ -406,7 +423,7 @@ void draw_campaign_map(Canvas& c, const Engine& e) {
     int sel = e.selected_lesson();
     if (sel >= 0 && sel < cart.lesson_count) {
         const LessonDef& l = cart.lessons[sel];
-        const LessonProgress& lp = save.lessons[sel];
+        const LessonProgress* lp = e.progress_for_lesson(sel);
         uint32_t tier_col = to_col(kRowColors[clampi(l.tier - 1, 0, 3)]);
 
         c.fill_rect(rx + 6, 34, 52, 12, scale_col(tier_col, 0.30f));
@@ -415,39 +432,56 @@ void draw_campaign_map(Canvas& c, const Engine& e) {
         str_append_int(tbuf, sizeof(tbuf), l.tier);
         c.draw_text_center(rx + 32, 37, tbuf, tier_col, 1);
 
-        char bpmbuf[16];
-        fmt_int(bpmbuf, sizeof(bpmbuf), static_cast<int>(l.bpm + 0.5f));
-        str_append(bpmbuf, sizeof(bpmbuf), " BPM");
-        c.draw_text_right(rx + rw - 6, 37, bpmbuf, kColText, 1);
+        char rbuf[16];
+        if (l.mode == LessonMode::ShortcutDojo) {
+            fmt_int(rbuf, sizeof(rbuf), l.sub_count);
+            str_append(rbuf, sizeof(rbuf), " STEPS");
+        } else if (l.mode == LessonMode::KnobLab) {
+            fmt_int(rbuf, sizeof(rbuf), l.sub_count);
+            str_append(rbuf, sizeof(rbuf), " STAGES");
+        } else {
+            fmt_int(rbuf, sizeof(rbuf), static_cast<int>(l.bpm + 0.5f));
+            str_append(rbuf, sizeof(rbuf), " BPM");
+        }
+        c.draw_text_right(rx + rw - 6, 37, rbuf, kColText, 1);
 
         c.draw_text(rx + 6, 52, l.title, kColText, 1, 22);
         c.draw_text_wrapped(rx + 6, 65, 22, 2, l.subtitle, kColDim);
         c.fill_rect(rx + 6, 89, rw - 12, 1, kColBorder);
 
-        if (lp.best_rank != Rank::None) {
-            c.draw_text(rx + 6, 95, "BEST RANK:", kColDim, 1);
-            c.draw_text(rx + 74, 95, rank_to_str(lp.best_rank), rank_color(lp.best_rank), 1);
+        if (lp && lp->best_rank != Rank::None) {
+            c.draw_text(rx + 6, 92, "BEST RANK:", kColDim, 1);
+            c.draw_text(rx + 74, 92, rank_to_str(lp->best_rank), rank_color(lp->best_rank), 1);
             char sbuf[24] = "SCORE: ";
-            str_append_uint(sbuf, sizeof(sbuf), lp.best_score);
-            c.draw_text(rx + 6, 107, sbuf, kColText, 1);
+            str_append_uint(sbuf, sizeof(sbuf), lp->best_score);
+            c.draw_text(rx + 6, 103, sbuf, kColText, 1);
             char abuf[24] = "ACC:   ";
-            str_append_int(abuf, sizeof(abuf), lp.best_accuracy);
+            str_append_int(abuf, sizeof(abuf), lp->best_accuracy);
             str_append(abuf, sizeof(abuf), "%");
-            c.draw_text(rx + 6, 119, abuf, kColGreen, 1);
+            c.draw_text(rx + 6, 114, abuf, kColGreen, 1);
         } else if (e.is_lesson_unlocked(sel)) {
-            c.draw_text(rx + 6, 98, "STATUS: READY", kColCyan, 1);
-            char bbuf[24] = "BARS: ";
-            str_append_int(bbuf, sizeof(bbuf), l.bars);
-            c.draw_text(rx + 6, 112, bbuf, kColDim, 1);
+            c.draw_text(rx + 6, 94, "STATUS: READY", kColCyan, 1);
+            char bbuf[24];
+            if (l.mode == LessonMode::ShortcutDojo) {
+                str_copy(bbuf, sizeof(bbuf), "STEPS: ");
+                str_append_int(bbuf, sizeof(bbuf), l.sub_count);
+            } else if (l.mode == LessonMode::KnobLab) {
+                str_copy(bbuf, sizeof(bbuf), "STAGES: ");
+                str_append_int(bbuf, sizeof(bbuf), l.sub_count);
+            } else {
+                str_copy(bbuf, sizeof(bbuf), "BARS: ");
+                str_append_int(bbuf, sizeof(bbuf), l.bars);
+            }
+            c.draw_text(rx + 6, 107, bbuf, kColDim, 1);
         } else {
-            c.draw_text(rx + 6, 98, "LOCKED", kColRed, 1);
-            c.draw_text_wrapped(rx + 6, 112, 22, 2, "Clear previous lesson to unlock!", kColDim);
+            c.draw_text(rx + 6, 94, "LOCKED", kColRed, 1);
+            c.draw_text_wrapped(rx + 6, 107, 22, 2, "Clear prev lesson to unlock!", kColDim);
         }
 
-        c.fill_rect(rx + 6, 138, rw - 12, 52, rgb32(13, 18, 28));
-        c.draw_rect(rx + 6, 138, rw - 12, 52, kColBorder);
-        c.draw_text(rx + 10, 142, "TIP:", kColAmber, 1);
-        c.draw_text_wrapped(rx + 10, 154, 20, 3, l.tip, kColText);
+        c.fill_rect(rx + 6, 130, rw - 12, 66, rgb32(13, 18, 28));
+        c.draw_rect(rx + 6, 130, rw - 12, 66, kColBorder);
+        c.draw_text(rx + 8, 133, "TIP:", kColAmber, 1);
+        c.draw_text_wrapped(rx + 8, 144, 21, 5, l.tip, kColText);
     }
 
     char b2lbl[20] = "B2:";
@@ -528,32 +562,54 @@ void draw_posture_lab(Canvas& c, const Engine& e) {
     }
 
     c.draw_text_center(rx + rw / 2, 148, "PIANO: 1=THUMB 5=PINKY", kColDim, 1);
-    c.draw_text_center(rx + rw / 2, 162, e.lab_warmup_active() ? "WARMUP DRILL: 74 BPM" : "TAP ANY PAD TO SEE FINGER",
+    c.draw_text_center(rx + rw / 2, 162, e.lab_warmup_active() ? "WARMUP DRILL: 74 BPM" : "TAP PAD TO TEST FINGER",
                        e.lab_warmup_active() ? kColGreen : kColCyan, 1);
 
-    // Bottom guidance strip
+    // Bottom guidance strip (w=304 -> max 48 chars)
     c.fill_rect(8, 188, 304, 28, kColPanel);
     c.draw_rect(8, 188, 304, 28, kColBorder);
-    c.draw_text_center(160, 193, "SUGGESTED STANCE (NOT RIGID): REST THUMBS (1) ON P2/P3", kColText, 1);
-    c.draw_text_center(160, 205, "INDEX (2) ON P1/P4 -> PRESS B3 FOR LIVE WARMUP DRILL!", kColDim, 1);
+    const char* stance = (e.layout() == PadLayout::Standard)
+        ? "STANCE: L1 THUMB P1, L2 P2, R2/R3 P3/P4"
+        : "STANCE: L1/R1 THUMBS P2/P3, L2/R2 P1/P4";
+    c.draw_text_center(160, 193, stance, kColText, 1);
+    c.draw_text_center(160, 205, "TAP PADS OR B3 FOR 74 BPM WARMUP DRILL", kColDim, 1);
 
     c.draw_softkeys("B1:HUB", "B2:LAYOUT", e.lab_warmup_active() ? "B3:STOP DRILL" : "B3:WARMUP");
 }
 
 void draw_lesson_intro(Canvas& c, const Engine& e) {
-    const LessonDef& l = e.cartridge().lessons[e.selected_lesson()];
-    uint16_t mask = (l.mode == LessonMode::EarEcho) ? 0x000Fu : e.lesson_physical_mask(l);
+    const Cartridge& cart = e.cartridge();
+    const LessonDef& l = cart.lessons[e.selected_lesson()];
+    uint16_t mask = 0;
+    if (l.mode == LessonMode::EarEcho) {
+        mask = 0x000Fu;
+    } else if (l.mode == LessonMode::ShortcutDojo) {
+        for (uint16_t i = 0; i < l.sub_count; ++i) {
+            uint16_t idx = l.sub_offset + i;
+            if (idx < cart.dojo_pool_count && cart.dojo_pool[idx].pad >= 0 && cart.dojo_pool[idx].pad < kNumPads) {
+                mask |= static_cast<uint16_t>(1u << cart.dojo_pool[idx].pad);
+            }
+        }
+    } else if (l.mode == LessonMode::KnobLab) {
+        mask = 0xFFFFu;
+    } else {
+        mask = e.lesson_physical_mask(l);
+    }
 
     c.fill_rect(0, 0, kScreenW, 22, rgb32(14, 20, 32));
     c.fill_rect(0, 21, kScreenW, 1, kColBorder);
-    c.draw_text(8, 7, l.title, kColCyan, 1);
+    c.draw_text(8, 7, l.title, kColCyan, 1, 30);
     char bpmbuf[24];
     fmt_int(bpmbuf, sizeof(bpmbuf), static_cast<int>(l.bpm + 0.5f));
     str_append(bpmbuf, sizeof(bpmbuf), " BPM ");
     str_append(bpmbuf, sizeof(bpmbuf), e.layout_name());
     c.draw_text_right(312, 7, bpmbuf, kColAmber, 1);
 
-    c.draw_text(10, 27, "TAP PADS  (1=THUMB 5=PINKY)", kColDim, 1);
+    const char* left_hdr = "TAP PADS (1=THB 5=PNK)";
+    if (l.mode == LessonMode::ShortcutDojo) left_hdr = "SHORTCUT PADS & BTNS";
+    else if (l.mode == LessonMode::KnobLab) left_hdr = "KNOBS K1-K3 + PADS";
+    c.draw_text(10, 27, left_hdr, kColDim, 1);
+
     const int gx0 = 12, gy0 = 40, cell = 32, gap = 4;
     for (int row = 0; row < 4; ++row) {
         int disp_row = 3 - row;
@@ -584,18 +640,17 @@ void draw_lesson_intro(Canvas& c, const Engine& e) {
     c.draw_rect(rx, 40, rw, 144, kColBorder);
 
     if (l.mode == LessonMode::LayerBuilder) {
-        // Pre-start Strict / Free configuration explanation screen!
         c.draw_text(rx + 6, 46, "BEAT BUILDER CONFIG:", kColAmber, 1);
         bool st = e.builder_strict_default();
         c.fill_rect(rx + 6, 60, rw - 12, 36, st ? scale_col(kColCyan, 0.22f) : rgb32(14, 18, 28));
         c.draw_rect(rx + 6, 60, rw - 12, 36, st ? kColCyan : kColBorder);
         c.draw_text(rx + 10, 64, "STRICT (RECIPE)", st ? kColCyan : kColDim, 1);
-        c.draw_text_wrapped(rx + 10, 76, 20, 2, "Fill dotted classic beats. 1-step snap helps!", kColText);
+        c.draw_text_wrapped(rx + 10, 76, 20, 2, "Fill dotted beats. 1-step snap helps!", kColText);
 
         c.fill_rect(rx + 6, 102, rw - 12, 36, !st ? scale_col(kColGreen, 0.22f) : rgb32(14, 18, 28));
         c.draw_rect(rx + 6, 102, rw - 12, 36, !st ? kColGreen : kColBorder);
         c.draw_text(rx + 10, 106, "FREE (OPEN JAM)", !st ? kColGreen : kColDim, 1);
-        c.draw_text_wrapped(rx + 10, 118, 20, 2, "Optional hints. Record any beat + Mute Jam!", kColText);
+        c.draw_text_wrapped(rx + 10, 118, 20, 2, "Record any beat freely + Mute Jam!", kColText);
 
         c.draw_text(rx + 6, 146, l.sample_first ? "ORDER: CHORDS FIRST" : "ORDER: DRUMS FIRST", kColGold, 1);
         char spbuf[26] = "SPEED: ";
@@ -604,13 +659,67 @@ void draw_lesson_intro(Canvas& c, const Engine& e) {
         c.draw_text(rx + 6, 162, spbuf, kColDim, 1);
     } else if (l.mode == LessonMode::EarEcho) {
         c.draw_text(rx + 6, 46, "EAR DETECTIVE RULES:", kColAmber, 1);
-        c.draw_text_wrapped(rx + 6, 60, 22, 2, "1. Mystery beat loops. Tap pads on top freely!", kColText);
-        c.draw_text_wrapped(rx + 6, 86, 22, 2, "2. Press B2 HINT if stuck (Pads -> LED -> Grid).", kColCyan);
-        c.draw_text_wrapped(rx + 6, 114, 22, 2, "3. Press B3 MY TURN for 4-beat count-in & grade!", kColGreen);
+        c.draw_text_wrapped(rx + 6, 60, 22, 2, "1. Beat loops. Tap pads on top freely!", kColText);
+        c.draw_text_wrapped(rx + 6, 86, 22, 2, "2. B2 HINT if stuck (Pads->LED->Grid).", kColCyan);
+        c.draw_text_wrapped(rx + 6, 114, 22, 2, "3. B3 MY TURN: 4-beat count-in & grade!", kColGreen);
         char spbuf[26] = "SPEED: ";
         str_append_int(spbuf, sizeof(spbuf), e.speed_percent());
         str_append(spbuf, sizeof(spbuf), "% (WHEEL)");
         c.draw_text(rx + 6, 162, spbuf, kColDim, 1);
+    } else if (l.mode == LessonMode::ShortcutDojo) {
+        uint8_t dstg = e.dojo().stage;
+        c.draw_text(rx + 6, 46, "DOJO PACE (B2 CYCLE):", kColAmber, 1);
+
+        c.fill_rect(rx + 6, 59, rw - 12, 30, dstg == 0 ? scale_col(kColCyan, 0.24f) : rgb32(14, 18, 28));
+        c.draw_rect(rx + 6, 59, rw - 12, 30, dstg == 0 ? kColCyan : kColBorder);
+        c.draw_text(rx + 10, 62, "1. STUDIO PACE", dstg == 0 ? kColCyan : kColDim, 1);
+        c.draw_text(rx + 10, 74, "Combo shown, untimed", kColText, 1);
+
+        c.fill_rect(rx + 6, 93, rw - 12, 30, dstg == 1 ? scale_col(kColAmber, 0.24f) : rgb32(14, 18, 28));
+        c.draw_rect(rx + 6, 93, rw - 12, 30, dstg == 1 ? kColAmber : kColBorder);
+        c.draw_text(rx + 10, 96, "2. GUIDED REFLEX", dstg == 1 ? kColAmber : kColDim, 1);
+        c.draw_text(rx + 10, 108, "Timed + B2 Hint", kColText, 1);
+
+        c.fill_rect(rx + 6, 127, rw - 12, 30, dstg == 2 ? scale_col(kColCrimson, 0.24f) : rgb32(14, 18, 28));
+        c.draw_rect(rx + 6, 127, rw - 12, 30, dstg == 2 ? kColCrimson : kColBorder);
+        c.draw_text(rx + 10, 130, "3. BLITZ DRILL", dstg == 2 ? kColCrimson : kColDim, 1);
+        c.draw_text(rx + 10, 142, "3 hearts, fast pace!", kColText, 1);
+
+        char sbuf[26] = "STEPS: ";
+        str_append_int(sbuf, sizeof(sbuf), l.sub_count);
+        str_append(sbuf, sizeof(sbuf), "  B3:START!");
+        c.draw_text(rx + 6, 166, sbuf, kColGreen, 1);
+    } else if (l.mode == LessonMode::KnobLab) {
+        bool needs_hp = false;
+        for (uint16_t i = 0; i < l.sub_count; ++i) {
+            uint16_t idx = l.sub_offset + i;
+            if (idx < cart.knob_pool_count && cart.knob_pool[idx].needs_headphones) {
+                needs_hp = true;
+                break;
+            }
+        }
+        bool blind = e.knob_blind_default();
+        c.draw_text(rx + 6, 46, "KNOB & FX LAB MODE:", kColAmber, 1);
+
+        c.fill_rect(rx + 6, 60, rw - 12, 34, !blind ? scale_col(kColCyan, 0.22f) : rgb32(14, 18, 28));
+        c.draw_rect(rx + 6, 60, rw - 12, 34, !blind ? kColCyan : kColBorder);
+        c.draw_text(rx + 10, 64, "GUIDED (MAX A)", !blind ? kColCyan : kColDim, 1);
+        c.draw_text(rx + 10, 77, "Visual gold target", kColText, 1);
+
+        c.fill_rect(rx + 6, 98, rw - 12, 34, blind ? scale_col(kColGold, 0.22f) : rgb32(14, 18, 28));
+        c.draw_rect(rx + 6, 98, rw - 12, 34, blind ? kColGold : kColBorder);
+        c.draw_text(rx + 10, 102, "BLIND EAR (MAX S)", blind ? kColGold : kColDim, 1);
+        c.draw_text(rx + 10, 115, "Match FX by ear!", kColText, 1);
+
+        if (needs_hp) {
+            c.fill_rect(rx + 6, 138, rw - 12, 18, scale_col(kColAmber, 0.22f));
+            c.draw_rect(rx + 6, 138, rw - 12, 18, kColAmber);
+            c.draw_text_center(rx + rw / 2, 144, "HEADPHONES NEEDED!", kColAmber, 1);
+        }
+        char stbuf[26] = "STAGES: ";
+        str_append_int(stbuf, sizeof(stbuf), l.sub_count);
+        str_append(stbuf, sizeof(stbuf), "  B2:MODE");
+        c.draw_text(rx + 6, 164, stbuf, kColDim, 1);
     } else {
         c.draw_text(rx + 6, 46, "PADS & FINGERS:", kColAmber, 1);
         int ly = 60;
@@ -638,11 +747,20 @@ void draw_lesson_intro(Canvas& c, const Engine& e) {
 
     c.fill_rect(10, 192, 300, 24, kColPanel);
     c.draw_rect(10, 192, 300, 24, kColBorder);
-    c.draw_text(16, 200, l.tip, kColText, 1, 48);
+    if (str_len(l.tip) <= 48) {
+        c.draw_text_center(160, 200, l.tip, kColText, 1);
+    } else {
+        c.draw_text_wrapped(16, 195, 48, 2, l.tip, kColText);
+    }
 
     const char* b2 = "B2:LAYOUT";
     if (l.mode == LessonMode::BeatHighway) b2 = e.is_watch_mode() ? "B2:PLAY MODE" : "B2:WATCH DEMO";
     else if (l.mode == LessonMode::LayerBuilder) b2 = e.builder_strict_default() ? "B2:STRICT" : "B2:FREE";
+    else if (l.mode == LessonMode::KnobLab) b2 = e.knob_blind_default() ? "B2:BLIND(S)" : "B2:GUIDED(A)";
+    else if (l.mode == LessonMode::ShortcutDojo) {
+        uint8_t dstg = e.dojo().stage;
+        b2 = (dstg == 0) ? "B2:STUDIO" : (dstg == 1 ? "B2:REFLEX" : "B2:BLITZ");
+    }
     c.draw_softkeys("B1:BACK", b2, "B3:START!");
 }
 
@@ -967,7 +1085,7 @@ void draw_layer_builder(Canvas& c, const Engine& e) {
     const LayerSeqState& seq = e.seq();
 
     c.fill_rect(0, 0, kScreenW, 18, rgb32(14, 19, 30));
-    c.draw_text(6, 5, l.title, kColCyan, 1, 20);
+    c.draw_text(6, 5, l.title, kColCyan, 1, 34);
     if (seq.phase == BuilderPhase::MuteJam) {
         c.draw_text_right(312, 5, "LIVE MUTE JAM!", kColGreen, 1);
     } else {
@@ -980,13 +1098,15 @@ void draw_layer_builder(Canvas& c, const Engine& e) {
     }
 
     // Active prompt or toast feedback banner
-    uint32_t banner_col = (seq.phase == BuilderPhase::MuteJam) ? kColGreen : to_col(kRowColors[seq.active_layer]);
+    uint32_t banner_col = (seq.phase == BuilderPhase::MuteJam)
+                              ? kColGreen
+                              : to_col(Engine::builder_layer_color(l.sample_first, seq.active_layer));
     c.fill_rect(6, 22, 308, 20, kColPanelHi);
     c.draw_rect(6, 22, 308, 20, banner_col);
     if (seq.feedback_timer > 0.0f && seq.feedback_msg[0]) {
         c.draw_text_center(160, 28, seq.feedback_msg, kColGold, 1);
     } else if (seq.phase == BuilderPhase::MuteJam) {
-        c.draw_text_center(160, 28, "TAP P9-P12 TO MUTE/UNMUTE LAYERS! OTHER PADS LIVE!", kColGreen, 1);
+        c.draw_text_center(160, 28, "TAP P9-P12 TO MUTE LAYERS! OTHER PADS LIVE!", kColGreen, 1);
     } else {
         c.draw_text_center(160, 28, Engine::builder_layer_prompt(l.sample_first, seq.active_layer), kColText, 1);
     }
@@ -999,7 +1119,7 @@ void draw_layer_builder(Canvas& c, const Engine& e) {
         int ry = 48 + ly * 35;
         bool active = (seq.phase == BuilderPhase::Recording && ly == seq.active_layer);
         bool muted = seq.layer_muted[ly];
-        uint32_t rcol = to_col(kRowColors[ly]);
+        uint32_t rcol = to_col(Engine::builder_layer_color(l.sample_first, ly));
 
         c.fill_rect(6, ry, 308, 30, active ? rgb32(22, 30, 46) : kColPanel);
         c.draw_rect(6, ry, 308, 30, active ? rcol : (muted ? rgb32(46, 30, 36) : kColBorder));
@@ -1031,8 +1151,8 @@ void draw_layer_builder(Canvas& c, const Engine& e) {
             if (has_note) {
                 uint32_t nc = muted ? scale_col(rcol, 0.25f) : (is_head ? rgb32(255, 255, 255) : rcol);
                 c.fill_rect(sx, ry + 5, 5, 20, nc);
-                // Mark off-recipe extra hits in Strict mode with tiny bottom amber dot
-                if (seq.strict_mode && !is_target) {
+                // Mark off-recipe or wrong-chord hits in Strict mode with tiny bottom red dot
+                if (seq.strict_mode && (!is_target || (seq.steps[ly][s] & seq.target_mask[ly][s]) == 0)) {
                     c.fill_rect(sx + 1, ry + 22, 3, 2, kColRed);
                 }
             } else if (is_target) {
@@ -1041,20 +1161,405 @@ void draw_layer_builder(Canvas& c, const Engine& e) {
                 c.draw_rect(sx, ry + 5, 5, 20, tc);
                 c.fill_rect(sx + 2, ry + 13, 1, 4, tc);
             }
+
+            if (active && seq.edit_cursor >= 0 && seq.edit_cursor < kSeqSteps && s == seq.edit_cursor) {
+                // Crisp bright white/gold cursor frame above & around Data Wheel selected step
+                c.fill_rect(sx, ry + 1, 5, 2, kColGold);
+                c.draw_rect(sx - 1, ry + 3, 7, 24, rgb32(255, 255, 255));
+                c.fill_rect(sx, ry + 27, 5, 2, kColGold);
+            }
         }
     }
 
-    // Bottom info / MuteJam strip
+    // Bottom info / MuteJam strip (w=308 -> max 48 chars)
     c.fill_rect(6, 192, 308, 24, kColPanel);
     c.draw_rect(6, 192, 308, 24, kColBorder);
     if (seq.phase == BuilderPhase::MuteJam) {
-        c.draw_text_center(160, 200, "[P9:L1]  [P10:L2]  [P11:L3]  [P12:L4]  TOGGLE MUTE", kColText, 1);
+        c.draw_text_center(160, 200, "[P9:L1] [P10:L2] [P11:L3] [P12:L4] MUTE", kColText, 1);
         c.draw_softkeys("B1:EDIT LYR", "B2:ALL ON", "B3:FINISH!");
     } else {
-        c.draw_text_center(160, 200, "DOTTED = RECIPE  |  B2 TAP:UNDO  HOLD:CLEAR  |  K2:BASS", kColDim, 1);
+        c.draw_text_center(160, 200, "WHEEL:STEP  PUSH:DEL  ERASE:UNDO  MUTE:JAM", kColDim, 1);
         const char* b3 = (seq.active_layer + 1 < kSeqLayers) ? "B3:NEXT LYR" : "B3:MUTE JAM!";
         c.draw_softkeys("B1:MAP", "B2:UNDO/CLR", b3);
     }
+}
+
+void draw_heart(Canvas& c, int x, int y, uint32_t col) {
+    static const uint8_t kHeart[6] = {0x36, 0x7F, 0x7F, 0x3E, 0x1C, 0x08};
+    for (int r = 0; r < 6; ++r) {
+        for (int b = 0; b < 7; ++b) {
+            if (kHeart[r] & (1u << (6 - b))) c.put_pixel(x + b, y + r, col);
+        }
+    }
+}
+
+void draw_shortcut_dojo(Canvas& c, const Engine& e) {
+    const Cartridge& cart = e.cartridge();
+    const LessonDef& l = cart.lessons[e.selected_lesson()];
+    const DojoState& dojo = e.dojo();
+    const RunStats& st = e.stats();
+
+    c.fill_rect(0, 0, kScreenW, 20, rgb32(14, 19, 30));
+    c.fill_rect(0, 19, kScreenW, 1, kColBorder);
+    c.draw_text(6, 6, l.title, kColCyan, 1, 24);
+
+    const char* stg_name = (dojo.stage == 0) ? "STUDIO" : (dojo.stage == 1 ? "REFLEX" : "BLITZ");
+    uint32_t stg_col = (dojo.stage == 0) ? kColCyan : (dojo.stage == 1 ? kColAmber : kColCrimson);
+    c.fill_rect(156, 3, 42, 13, scale_col(stg_col, 0.28f));
+    c.draw_rect(156, 3, 42, 13, stg_col);
+    c.draw_text_center(177, 6, stg_name, stg_col, 1);
+
+    uint16_t total_steps = (l.sub_count > 0) ? l.sub_count : 1;
+    uint16_t cur_num = (dojo.step_idx < total_steps) ? static_cast<uint16_t>(dojo.step_idx + 1) : total_steps;
+    char step_buf[16];
+    fmt_int(step_buf, sizeof(step_buf), cur_num);
+    str_append(step_buf, sizeof(step_buf), "/");
+    str_append_int(step_buf, sizeof(step_buf), total_steps);
+    c.draw_text(204, 6, step_buf, kColText, 1);
+
+    if (dojo.stage == 2) {
+        c.draw_text(254, 6, "HP", kColDim, 1);
+        for (int h = 0; h < 3; ++h) {
+            draw_heart(c, 272 + h * 13, 6, (h < dojo.hearts) ? kColCrimson : rgb32(44, 50, 66));
+        }
+    } else {
+        c.draw_text_right(314, 6, dojo.stage == 0 ? "NO TIMER" : "TIMED",
+                          dojo.stage == 0 ? kColGreen : kColAmber, 1);
+    }
+
+    uint16_t pool_idx = l.sub_offset + (dojo.step_idx < l.sub_count ? dojo.step_idx : 0);
+    if (l.sub_count == 0 || pool_idx >= cart.dojo_pool_count) {
+        c.fill_rect(10, 26, 300, 110, kColPanel);
+        c.draw_rect(10, 26, 300, 110, kColBorder);
+        c.draw_text_center(160, 76, "NO DOJO STEPS LOADED", kColDim, 1);
+        c.draw_softkeys("B1:MAP", "B2:HINT/SKIP", "B3:RESTART");
+        return;
+    }
+
+    const ShortcutStep& step = cart.dojo_pool[pool_idx];
+
+    // Main scenario card (x=10..310, y=26..136)
+    c.fill_rect(10, 26, 300, 110, kColPanel);
+    c.draw_rect(10, 26, 300, 110, dojo.payoff_active ? kColGreen : to_col(kHubColors[4]));
+
+    // Feature badge pill
+    int fw = c.text_width(step.feature, 1) + 16;
+    if (fw > 260) fw = 260;
+    int fx = 160 - fw / 2;
+    c.fill_rect(fx, 32, fw, 14, scale_col(to_col(kHubColors[4]), 0.30f));
+    c.draw_rect(fx, 32, fw, 14, to_col(kHubColors[4]));
+    c.draw_text_center(160, 35, step.feature, kColText, 1);
+
+    // Scenario problem prompt
+    size_t slen = str_len(step.scenario);
+    if (slen <= 22) {
+        c.draw_text_center(160, 56, step.scenario, rgb32(255, 255, 255), 2);
+    } else {
+        c.draw_text_wrapped(22, 54, 44, 2, step.scenario, rgb32(255, 255, 255));
+    }
+
+    // Combo reveal box (Stage 0 or hint/lifeline/payoff)
+    bool hint_triggered = (dojo.feedback_timer > 0.0f &&
+                           (str_contains_ci(dojo.feedback_msg, "HINT") ||
+                            str_contains_ci(dojo.feedback_msg, step.hint)));
+    bool revealed = (dojo.stage == 0) || dojo.payoff_active || hint_triggered;
+
+    c.fill_rect(26, 84, 268, 44, revealed ? rgb32(18, 28, 42) : rgb32(14, 18, 28));
+    c.draw_rect(26, 84, 268, 44, dojo.payoff_active ? kColGreen : (revealed ? kColGold : kColBorder));
+    if (revealed) {
+        c.draw_text_center(160, 88, dojo.payoff_active ? "EXECUTED:" : "COMBO:",
+                           dojo.payoff_active ? kColGreen : kColCyan, 1);
+        c.draw_text_center(160, 102, step.hint, dojo.payoff_active ? kColGreen : kColGold, 2);
+    } else {
+        c.draw_text_center(160, 94, "RECALL & EXECUTE COMBO!", kColAmber, 1);
+        c.draw_text_center(160, 110, "PRESS B2 FOR HINT", kColDim, 1);
+    }
+
+    // Animated timer progress bar (y=144..156)
+    c.fill_rect(10, 144, 300, 12, kColPanel);
+    c.draw_rect(10, 144, 300, 12, kColBorder);
+    if (dojo.stage == 0) {
+        c.fill_rect(12, 146, 296, 8, scale_col(kColCyan, 0.25f));
+        c.draw_text_center(160, 147, "STUDIO PACE - NO TIMER", kColCyan, 1);
+    } else {
+        float eff_limit = (dojo.stage == 2)
+            ? ((step.time_limit_s > 0.1f && step.time_limit_s <= 4.75f) ? step.time_limit_s : 4.5f)
+            : ((step.time_limit_s > 0.1f) ? step.time_limit_s : 8.0f);
+        float rem = clampf(1.0f - dojo.step_timer / eff_limit, 0.0f, 1.0f);
+        uint32_t tcol = (rem > 0.50f) ? kColGreen : (rem > 0.25f ? kColAmber : kColRed);
+        c.fill_rect(12, 146, static_cast<int>(296.0f * rem), 8, tcol);
+    }
+
+    // Before->After payoff / corrective toast banner (y=164..196)
+    static const char* kPayoffBanners[13] = {
+        "BEFORE: FLAT LOOP  -> AFTER: +120% PUNCH!",
+        "BEFORE: DEAD AIR   -> AFTER: TIGHT ATTACK!",
+        "BEFORE: CLUTTER    -> AFTER: CLEAN POCKET!",
+        "BEFORE: STATIC HAT -> AFTER: 16TH ROLL!",
+        "BEFORE: 1 LONG BAR -> AFTER: 4-PAD CHOP!",
+        "BEFORE: ONE NOTE   -> AFTER: 16-LVL BASS!",
+        "BEFORE: FULL WALL  -> AFTER: DYNAMIC DROP!",
+        "BEFORE: BRIGHT MIX -> AFTER: WARM SWEEP!",
+        "BEFORE: SAME KIT   -> AFTER: FRESH SOUND!",
+        "BEFORE: UNSAVED    -> AFTER: PROJECT SAFE!",
+        "BEFORE: LOOSE HIT  -> AFTER: GRID LOCKED!",
+        "BEFORE: 2-BAR LOOP -> AFTER: 4-BAR EXPAND!",
+        "BEFORE: RAW LAYERS -> AFTER: PRINTED PAD!",
+    };
+    c.fill_rect(10, 164, 300, 32,
+                dojo.payoff_active ? scale_col(kColGreen, 0.16f)
+                                   : (dojo.feedback_timer > 0.0f ? scale_col(kColAmber, 0.14f) : kColPanel));
+    c.draw_rect(10, 164, 300, 32,
+                dojo.payoff_active ? kColGreen
+                                   : (dojo.feedback_timer > 0.0f ? kColAmber : kColBorder));
+    if (dojo.payoff_active) {
+        uint8_t pidx = (step.payoff_fx < 13) ? step.payoff_fx : 0;
+        c.draw_text_center(160, 169, kPayoffBanners[pidx], kColGreen, 1);
+        c.draw_text_center(160, 182, dojo.feedback_msg[0] ? dojo.feedback_msg : "NEXT CHALLENGE INCOMING!",
+                           kColGold, 1);
+    } else if (dojo.feedback_timer > 0.0f && dojo.feedback_msg[0]) {
+        c.draw_text_center(160, 176, dojo.feedback_msg, kColAmber, 1);
+    } else {
+        const char* prompt = step.needs_shift ? "HOLD SHIFT + PRESS TARGET" : "PRESS THE TARGET BUTTON / PAD";
+        c.draw_text_center(160, 176, prompt, kColDim, 1);
+    }
+
+    // Score / Combo strip (y=202)
+    char scbuf[24] = "SCORE ";
+    str_append_uint(scbuf, sizeof(scbuf), st.score);
+    c.draw_text(10, 202, scbuf, kColText, 1);
+
+    char cmbuf[20] = "COMBO ";
+    str_append_int(cmbuf, sizeof(cmbuf), st.combo);
+    str_append(cmbuf, sizeof(cmbuf), "x");
+    c.draw_text_center(160, 202, cmbuf, st.combo >= 3 ? kColGold : kColCyan, 1);
+
+    uint16_t judged = st.perfect_count + st.good_count + st.miss_count;
+    uint8_t acc = (judged > 0) ? Engine::compute_accuracy(st.perfect_count, st.good_count, judged) : 100;
+    char accbuf[16] = "ACC ";
+    str_append_int(accbuf, sizeof(accbuf), acc);
+    str_append(accbuf, sizeof(accbuf), "%");
+    c.draw_text_right(310, 202, accbuf, acc >= 85 ? kColGreen : kColAmber, 1);
+
+    c.draw_softkeys("B1:MAP", "B2:HINT/SKIP", "B3:RESTART");
+}
+
+float knob_lab_fx_value(const KnobLabState& kl, KnobFxParam fx) {
+    switch (fx) {
+        case KnobFxParam::LowPass: return kl.cur_lpf;
+        case KnobFxParam::Resonance: return kl.cur_reso;
+        case KnobFxParam::HighPass: return kl.cur_hpf;
+        case KnobFxParam::Pan: return kl.cur_pan;
+        case KnobFxParam::GateRate: return kl.cur_gate_rate;
+        case KnobFxParam::GateDepth: return kl.cur_gate_depth;
+        default: return 0.0f;
+    }
+}
+
+const char* knob_lab_fx_short(KnobFxParam fx) {
+    switch (fx) {
+        case KnobFxParam::LowPass: return "LPF";
+        case KnobFxParam::Resonance: return "RESO";
+        case KnobFxParam::HighPass: return "HPF";
+        case KnobFxParam::Pan: return "PAN";
+        case KnobFxParam::GateRate: return "RATE";
+        case KnobFxParam::GateDepth: return "DEPTH";
+        default: return "FX";
+    }
+}
+
+KnobFxParam infer_knob_fx(const Engine& e, int k_idx, const KnobTarget& kt) {
+    Knob knob_enum = static_cast<Knob>(static_cast<int>(Knob::K1) + k_idx);
+    if (kt.knob == knob_enum) return kt.fx;
+    if (kt.knob2 != Knob::Count && kt.knob2 == knob_enum) return kt.fx2;
+    const char* lbl = e.knob_hud_label(k_idx);
+    if (str_contains_ci(lbl, "LPF") || str_contains_ci(lbl, "LOW")) return KnobFxParam::LowPass;
+    if (str_contains_ci(lbl, "RES")) return KnobFxParam::Resonance;
+    if (str_contains_ci(lbl, "HPF") || str_contains_ci(lbl, "HIGH")) return KnobFxParam::HighPass;
+    if (str_contains_ci(lbl, "PAN") || str_contains_ci(lbl, "BAL")) return KnobFxParam::Pan;
+    if (str_contains_ci(lbl, "RATE") || str_contains_ci(lbl, "SPD")) return KnobFxParam::GateRate;
+    if (str_contains_ci(lbl, "DEPTH") || str_contains_ci(lbl, "GATE") || str_contains_ci(lbl, "SLICE")) {
+        return KnobFxParam::GateDepth;
+    }
+    if (k_idx == 0) return KnobFxParam::LowPass;
+    if (k_idx == 1) return KnobFxParam::Resonance;
+    return KnobFxParam::HighPass;
+}
+
+void draw_knob_lab(Canvas& c, const Engine& e) {
+    const Cartridge& cart = e.cartridge();
+    const LessonDef& l = cart.lessons[e.selected_lesson()];
+    const KnobLabState& klab = e.knob_lab();
+
+    c.fill_rect(0, 0, kScreenW, 20, rgb32(14, 19, 30));
+    c.fill_rect(0, 19, kScreenW, 1, kColBorder);
+    c.draw_text(6, 6, l.title, kColCyan, 1, 22);
+
+    uint16_t total_st = (l.sub_count > 0) ? l.sub_count : 1;
+    uint16_t cur_st = (klab.stage_idx < total_st) ? static_cast<uint16_t>(klab.stage_idx + 1) : total_st;
+    char stbuf[16];
+    fmt_int(stbuf, sizeof(stbuf), cur_st);
+    str_append(stbuf, sizeof(stbuf), "/");
+    str_append_int(stbuf, sizeof(stbuf), total_st);
+    c.draw_text(150, 6, stbuf, kColText, 1);
+
+    c.draw_text_right(314, 6, klab.blind_mode ? "BLIND (MAX S)" : "GUIDED (MAX A)",
+                      klab.blind_mode ? kColGold : kColCyan, 1);
+
+    uint16_t pool_idx = l.sub_offset + (klab.stage_idx < l.sub_count ? klab.stage_idx : 0);
+    if (l.sub_count == 0 || pool_idx >= cart.knob_pool_count) {
+        c.fill_rect(8, 22, 304, 166, kColPanel);
+        c.draw_rect(8, 22, 304, 166, kColBorder);
+        c.draw_text_center(160, 100, "NO KNOB STAGES LOADED", kColDim, 1);
+        c.draw_softkeys("B1:MAP", "B2:PEEK TARGET", "B3:RESET");
+        return;
+    }
+
+    const KnobTarget& kt = cart.knob_pool[pool_idx];
+
+    // Prompt card (y=22..56)
+    c.fill_rect(8, 22, 304, 34, kColPanel);
+    c.draw_rect(8, 22, 304, 34, to_col(kHubColors[5]));
+    if (kt.needs_headphones) {
+        c.draw_text(14, 26, kt.label, to_col(kHubColors[5]), 1, 21);
+        c.fill_rect(164, 24, 142, 13, scale_col(kColAmber, 0.24f));
+        c.draw_rect(164, 24, 142, 13, kColAmber);
+        c.draw_text_center(235, 27, "HEADPHONES RECOMMENDED", kColAmber, 1);
+    } else {
+        c.draw_text(14, 26, kt.label, to_col(kHubColors[5]), 1, 27);
+    }
+    c.draw_text(14, 42, kt.cue, kColText, 1, 46);
+
+    // 3 Knob Meters (K1..K3) in y=60..162
+    for (int k = 0; k < 3; ++k) {
+        int y = 60 + k * 35;
+        Knob knob_enum = static_cast<Knob>(static_cast<int>(Knob::K1) + k);
+        bool is_t1 = (kt.knob == knob_enum);
+        bool is_t2 = (kt.knob2 != Knob::Count && kt.knob2 == knob_enum);
+        bool is_target = is_t1 || is_t2;
+        float tgt = is_t1 ? kt.target : kt.target2;
+        KnobFxParam fx = infer_knob_fx(e, k, kt);
+        float val = is_target ? clampf(knob_lab_fx_value(klab, fx), 0.0f, 1.0f) : 0.0f;
+        float tol = (kt.tolerance > 0.01f) ? kt.tolerance : 0.08f;
+        bool in_zone = is_target && (fabsf_mq(val - tgt) <= tol);
+        bool hooked = klab.hooked[k];
+
+        uint32_t row_border = is_target
+                                  ? ((!klab.blind_mode && in_zone && hooked) ? kColGreen : kColCyan)
+                                  : kColBorder;
+        c.fill_rect(8, y, 304, 32, is_target ? kColPanelHi : kColPanel);
+        c.draw_rect(8, y, 304, 32, row_border);
+
+        char klbl[20] = "K";
+        str_append_int(klbl, sizeof(klbl), k + 1);
+        str_append(klbl, sizeof(klbl), " ");
+        str_append(klbl, sizeof(klbl), is_target ? knob_lab_fx_short(fx) : "---");
+        c.draw_text(14, y + 4, klbl, is_target ? kColText : kColDim, 1);
+
+        if (is_target) {
+            c.fill_rect(76, y + 3, 30, 10, scale_col(to_col(kHubColors[5]), 0.30f));
+            c.draw_rect(76, y + 3, 30, 10, to_col(kHubColors[5]));
+            c.draw_text_center(91, y + 5, "TGT", kColText, 1);
+        } else {
+            c.draw_text_right(304, y + 4, "UNUSED ON STAGE", kColDim, 1);
+        }
+
+        if (!hooked && is_target) {
+            char hmsg[20] = "TURN K";
+            str_append_int(hmsg, sizeof(hmsg), k + 1);
+            str_append(hmsg, sizeof(hmsg), " TO HOOK");
+            c.draw_text_right(304, y + 4, hmsg, kColAmber, 1);
+        } else if (is_target && klab.blind_mode) {
+            c.draw_text_right(304, y + 4, "MATCH BY EAR!", kColGold, 1);
+        } else if (is_target) {
+            c.draw_text_right(304, y + 4, in_zone ? "IN TARGET!" : "AIM GOLD",
+                              in_zone ? kColGreen : kColGold, 1);
+        }
+
+        // Meter bar (x=14..264, w=250) + percentage (274..304)
+        const int bx = 14, by = y + 17, bw = 250, bh = 10;
+        c.fill_rect(bx, by, bw, bh, rgb32(16, 21, 32));
+        c.draw_rect(bx, by, bw, bh, kColBorder);
+
+        int fill_w = static_cast<int>(static_cast<float>(bw - 4) * val);
+        uint32_t bar_col = is_target
+                               ? ((!klab.blind_mode && in_zone && hooked) ? kColGreen : kColCyan)
+                               : rgb32(72, 92, 124);
+        if (fill_w > 0) c.fill_rect(bx + 2, by + 2, fill_w, bh - 4, bar_col);
+
+        if (!klab.blind_mode && is_target) {
+            float lo = clampf(tgt - tol, 0.0f, 1.0f);
+            float hi = clampf(tgt + tol, 0.0f, 1.0f);
+            int zx0 = bx + 2 + static_cast<int>(static_cast<float>(bw - 4) * lo);
+            int zx1 = bx + 2 + static_cast<int>(static_cast<float>(bw - 4) * hi);
+            int zw = (zx1 - zx0 < 6) ? 6 : (zx1 - zx0);
+            if (zx0 + zw > bx + bw - 1) zx0 = bx + bw - 1 - zw;
+            uint32_t zcol = (in_zone && hooked) ? kColGreen : kColGold;
+            c.draw_rect(zx0, by - 2, zw, bh + 4, zcol);
+            c.fill_rect(zx0, by - 2, 2, bh + 4, zcol);
+            c.fill_rect(zx0 + zw - 2, by - 2, 2, bh + 4, zcol);
+        }
+
+        if (is_target) {
+            char pbuf[8];
+            fmt_int(pbuf, sizeof(pbuf), static_cast<int>(val * 100.0f + 0.5f));
+            str_append(pbuf, sizeof(pbuf), "%");
+            c.draw_text_right(304, y + 18, pbuf, kColText, 1);
+        } else {
+            c.draw_text_right(304, y + 18, "--", kColDim, 1);
+        }
+    }
+
+    // L/R Stereo Balance bar when Pan is active (y=165..175)
+    bool has_pan = (kt.fx == KnobFxParam::Pan) ||
+                   (kt.knob2 != Knob::Count && kt.fx2 == KnobFxParam::Pan);
+    if (has_pan) {
+        float pv = clampf(klab.cur_pan, 0.0f, 1.0f);
+        float pan_tgt = (kt.fx == KnobFxParam::Pan) ? kt.target : kt.target2;
+        c.draw_text(10, 166, "L", kColCyan, 1);
+        c.draw_text(304, 166, "R", kColAmber, 1);
+        c.fill_rect(22, 166, 276, 8, rgb32(16, 21, 32));
+        c.draw_rect(22, 166, 276, 8, kColBorder);
+        int cx = 160;
+        int px = 24 + static_cast<int>(272.0f * pv);
+        int sx0 = (px < cx) ? px : cx;
+        int sw = (px < cx) ? (cx - px) : (px - cx);
+        if (sw < 3) { sx0 = cx - 1; sw = 3; }
+        c.fill_rect(sx0, 168, sw, 4, kColCyan);
+        c.fill_rect(cx, 165, 1, 10, kColDim);
+        if (!klab.blind_mode) {
+            int tx = 24 + static_cast<int>(272.0f * clampf(pan_tgt, 0.0f, 1.0f));
+            c.fill_rect(tx - 1, 165, 3, 10, kColGold);
+        }
+    }
+
+    // Lock-On progress bar (y=178..188)
+    float hold = (kt.hold_s > 0.05f) ? kt.hold_s : 0.6f;
+    float lock_frac = clampf(klab.lock_timer / hold, 0.0f, 1.0f);
+    c.fill_rect(8, 178, 304, 10, kColPanel);
+    c.draw_rect(8, 178, 304, 10, lock_frac > 0.05f ? kColGreen : kColBorder);
+    c.draw_text(12, 180, "LOCK:", lock_frac > 0.05f ? kColGreen : kColDim, 1);
+    c.fill_rect(48, 180, 224, 6, rgb32(16, 21, 32));
+    int lw = static_cast<int>(224.0f * lock_frac);
+    if (lw > 0) c.fill_rect(48, 180, lw, 6, kColGreen);
+    char lpct[8];
+    fmt_int(lpct, sizeof(lpct), static_cast<int>(lock_frac * 100.0f + 0.5f));
+    str_append(lpct, sizeof(lpct), "%");
+    c.draw_text_right(306, 180, lpct, lock_frac > 0.05f ? kColGreen : kColDim, 1);
+
+    // Peek Target / Feedback banner (y=192..216)
+    c.fill_rect(8, 192, 304, 24, klab.peeking_target ? scale_col(kColAmber, 0.24f) : kColPanel);
+    c.draw_rect(8, 192, 304, 24,
+                klab.peeking_target ? kColAmber : (klab.feedback_timer > 0.0f ? kColGold : kColBorder));
+    if (klab.peeking_target) {
+        c.draw_text_center(160, 200, "HEARING TARGET (B) - COMPARE TO MIX!", kColAmber, 1);
+    } else if (klab.feedback_timer > 0.0f && klab.feedback_msg[0]) {
+        c.draw_text_center(160, 200, klab.feedback_msg, kColGold, 1);
+    } else {
+        c.draw_text_center(160, 200, "TURN K1-K3 TO MATCH  |  B2:PEEK TARGET", kColDim, 1);
+    }
+
+    c.draw_softkeys("B1:MAP", "B2:PEEK TARGET", "B3:RESET");
 }
 
 void draw_results(Canvas& c, const Engine& e) {
@@ -1119,7 +1624,7 @@ void draw_results(Canvas& c, const Engine& e) {
 void draw_help(Canvas& c, const Engine& e) {
     c.fill_rect(0, 0, kScreenW, 22, rgb32(14, 20, 32));
     c.fill_rect(0, 21, kScreenW, 1, kColBorder);
-    c.draw_text_center(160, 7, "MPC QUEST v0.3 GUIDE", kColCyan, 1);
+    c.draw_text_center(160, 7, "MPC QUEST v0.4 GUIDE", kColCyan, 1);
 
     char lline[48] = "PAD LAYOUT: ";
     str_append(lline, sizeof(lline), e.layout_name());
@@ -1143,7 +1648,7 @@ void draw_help(Canvas& c, const Engine& e) {
     c.draw_text(12, 146, "K2 KNOB     : BACKING RHODES & BASS VOL", kColGreen, 1);
     c.draw_text(12, 160, "K3 KNOB     : LIVE MASTER FILTER CUTOFF", kColAmber, 1);
     c.draw_text(12, 174, "PAD BANK/B2 : SWITCH STANDARD / MIRRORED", kColText, 1);
-    c.draw_text(12, 192, "POWER / SHIFT+P1 / SHIFT+STOP: SYSTEM MENU", kColRed, 1);
+    c.draw_text(12, 192, "POWER / SHIFT+STOP: SYSTEM & POWER MENU", kColRed, 1);
 
     c.draw_softkeys("B1:CLOSE", "B2:LAYOUT", "B3:CLOSE");
 }
@@ -1157,10 +1662,11 @@ void draw_power_menu(Canvas& c) {
     c.draw_rect(20, 42, 280, 152, kColBorder);
 
     c.draw_text_center(160, 56, "CHOOSE AN ACTION:", kColText, 1);
-    c.draw_text(38, 82,  "B1 : EXIT TO MP SELECTOR / STOCK OS", kColCyan, 1);
-    c.draw_text(38, 106, "B2 : REBOOT MPC SAMPLE", kColAmber, 1);
-    c.draw_text(38, 130, "B3 : SHUT DOWN (POWER OFF)", kColRed, 1);
-    c.draw_text_center(160, 166, "PRESS STOP OR ANY PAD TO CANCEL", kColDim, 1);
+    c.draw_text(38, 80,  "B1 : EXIT TO MP SELECTOR / STOCK OS", kColCyan, 1);
+    c.draw_text(38, 102, "B2 : REBOOT MPC SAMPLE", kColAmber, 1);
+    c.draw_text(38, 124, "B3 : SHUT DOWN (POWER OFF)", kColRed, 1);
+    c.draw_text_center(160, 150, "OPENED BY POWER / SHIFT+STOP", kColDim, 1);
+    c.draw_text_center(160, 170, "PRESS STOP OR ANY PAD TO CANCEL", kColDim, 1);
 
     c.draw_softkeys("B1:EXIT", "B2:REBOOT", "B3:POWER OFF");
 }
@@ -1192,7 +1698,17 @@ void render_engine_frame(const Engine& engine, uint32_t* fb_xrgb8888) {
             LessonMode m = engine.cartridge().lessons[engine.selected_lesson()].mode;
             if (m == LessonMode::EarEcho) draw_ear_detective(c, engine);
             else if (m == LessonMode::LayerBuilder) draw_layer_builder(c, engine);
+            else if (m == LessonMode::ShortcutDojo) draw_shortcut_dojo(c, engine);
+            else if (m == LessonMode::KnobLab) draw_knob_lab(c, engine);
             else draw_highway(c, engine);
+
+            if (engine.is_paused()) {
+                c.blend_rect(28, 86, 264, 62, rgb32(8, 12, 20), 220);
+                c.draw_rect(28, 86, 264, 62, kColAmber);
+                c.draw_rect(30, 88, 260, 58, kColBorder);
+                c.draw_text_center(160, 98, "PAUSED", kColAmber, 2);
+                c.draw_text_center(160, 124, "PAUSED - PRESS PLAY TO RESUME", kColText, 1);
+            }
             break;
         }
         case Screen::Results:

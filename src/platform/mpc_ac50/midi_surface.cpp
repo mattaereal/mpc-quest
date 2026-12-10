@@ -26,47 +26,77 @@ int note_to_pad(uint8_t note) {
     return -1;
 }
 
+struct ButtonMapEntry {
+    uint8_t hw_note;
+    Button btn;
+};
+
+// Verified AC50 Channel-1 hardware button MIDI IDs (Button::Power uses Linux evdev)
+constexpr ButtonMapEntry kButtonMap[24] = {
+    {12, Button::B1},
+    {13, Button::B2},
+    {14, Button::B3},
+    {82, Button::Play},
+    {81, Button::Stop},
+    {49, Button::Shift},
+    {55, Button::Minus},
+    {54, Button::Plus},
+    {111, Button::WheelPush},
+    {1, Button::PadFx},
+    {0, Button::KnobFx},
+    {6, Button::Sample},
+    {7, Button::Seq},
+    {9, Button::Erase},
+    {11, Button::NoteRepeat},
+    {35, Button::PadBank},
+    {75, Button::Chop},
+    {43, Button::Mute},
+    {74, Button::Loop},
+    {40, Button::SixteenLevels},
+    {36, Button::SampleSelect},
+    {53, Button::TapTempo},
+    {73, Button::SampleRecord},
+    {80, Button::SeqRecord},
+};
+
 bool note_to_button(uint8_t note, Button& out) {
-    switch (note) {
-        case 12: out = Button::B1; return true;
-        case 13: out = Button::B2; return true;
-        case 14: out = Button::B3; return true;
-        case 82: out = Button::Play; return true;
-        case 81: out = Button::Stop; return true;
-        case 49: out = Button::Shift; return true;
-        case 55: out = Button::Minus; return true;
-        case 54: out = Button::Plus; return true;
-        case 111: out = Button::WheelPush; return true;
-        case 1: out = Button::PadFx; return true;
-        case 0: out = Button::KnobFx; return true;
-        case 6: out = Button::Sample; return true;
-        case 7: out = Button::Seq; return true;
-        case 9: out = Button::Erase; return true;
-        case 11: out = Button::NoteRepeat; return true;
-        case 35: out = Button::PadBank; return true;
-        case 75: out = Button::Chop; return true;
-        case 43: out = Button::Mute; return true;
-        case 74: out = Button::Loop; return true;
-        case 40: out = Button::SixteenLevels; return true;
-        case 36: out = Button::SampleSelect; return true;
-        case 53: out = Button::TapTempo; return true;
-        case 73: out = Button::SampleRecord; return true;
-        case 80: out = Button::SeqRecord; return true;
-        default: return false;
+    for (const ButtonMapEntry& e : kButtonMap) {
+        if (e.hw_note == note) {
+            out = e.btn;
+            return true;
+        }
     }
+    return false;
+}
+
+int button_to_hw_note(Button btn) {
+    for (const ButtonMapEntry& e : kButtonMap) {
+        if (e.btn == btn) return static_cast<int>(e.hw_note);
+    }
+    return -1;
 }
 
 } // namespace
 
 bool MidiSurface::write_all(const uint8_t* data, size_t len) {
-    if (fd_ < 0) return false;
+    if (fd_ < 0 || !data || len == 0) return false;
     size_t sent = 0;
+    int eagain_retries = 0;
     while (sent < len) {
         ssize_t n = ::write(fd_, data + sent, len - sent);
         if (n > 0) {
             sent += static_cast<size_t>(n);
         } else if (n < 0 && errno == EINTR) {
             continue;
+        } else if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+            if (sent == 0) {
+                // Abort cleanly if buffer is full before first byte so SysEx never fragments
+                return false;
+            }
+            if (++eagain_retries > 500) {
+                return false;
+            }
+            usleep(200);
         } else {
             return false;
         }
@@ -113,24 +143,32 @@ void MidiSurface::close() {
     ::close(fd_);
     fd_ = -1;
     leds_initialized_ = false;
+    btn_leds_initialized_ = false;
 }
 
 void MidiSurface::clear_leds() {
     if (fd_ < 0) return;
-    static const uint8_t kBtnIds[24] = {
-        6, 7, 1, 0, 49, 35, 9, 11, 12, 14, 75, 74,
-        73, 55, 54, 13, 36, 40, 43, 53, 80, 81, 82, 111
-    };
-    for (uint8_t id : kBtnIds) {
-        uint8_t msg[3] = {0xB0, id, 0};
-        write_all(msg, sizeof(msg));
+    bool all_btn_ok = true;
+    for (const ButtonMapEntry& e : kButtonMap) {
+        uint8_t msg[3] = {0xB0, e.hw_note, 0};
+        if (write_all(msg, sizeof(msg))) {
+            prev_btn_leds_[static_cast<int>(e.btn)] = 0;
+        } else {
+            all_btn_ok = false;
+        }
     }
+    btn_leds_initialized_ = all_btn_ok;
+
+    bool all_pad_ok = true;
     for (int p = 0; p < kNumPads; ++p) {
         uint8_t sysex[12] = {0xF0, 0x47, 0x7F, 0x5C, 0x65, 0x00, 0x04, static_cast<uint8_t>(p), 0, 0, 0, 0xF7};
-        write_all(sysex, sizeof(sysex));
-        prev_leds_[p][0] = prev_leds_[p][1] = prev_leds_[p][2] = 0;
+        if (write_all(sysex, sizeof(sysex))) {
+            prev_leds_[p][0] = prev_leds_[p][1] = prev_leds_[p][2] = 0;
+        } else {
+            all_pad_ok = false;
+        }
     }
-    leds_initialized_ = true;
+    leds_initialized_ = all_pad_ok;
 }
 
 void MidiSurface::sync_pad_leds(const uint8_t rgb_127[kNumPads][3]) {
@@ -144,12 +182,31 @@ void MidiSurface::sync_pad_leds(const uint8_t rgb_127[kNumPads][3]) {
             continue;
         }
         uint8_t sysex[12] = {0xF0, 0x47, 0x7F, 0x5C, 0x65, 0x00, 0x04, static_cast<uint8_t>(p), r, g, b, 0xF7};
-        write_all(sysex, sizeof(sysex));
-        prev_leds_[p][0] = r;
-        prev_leds_[p][1] = g;
-        prev_leds_[p][2] = b;
+        if (write_all(sysex, sizeof(sysex))) {
+            prev_leds_[p][0] = r;
+            prev_leds_[p][1] = g;
+            prev_leds_[p][2] = b;
+        }
     }
     leds_initialized_ = true;
+}
+
+void MidiSurface::sync_button_leds(const uint8_t btn_leds[static_cast<int>(Button::Count)]) {
+    if (fd_ < 0) return;
+    constexpr int kBtnCount = static_cast<int>(Button::Count);
+    for (int i = 0; i < kBtnCount; ++i) {
+        int hw_note = button_to_hw_note(static_cast<Button>(i));
+        if (hw_note < 0) continue;
+        uint8_t val7 = static_cast<uint8_t>((btn_leds[i] >> 1) & 0x7Fu);
+        if (btn_leds_initialized_ && prev_btn_leds_[i] == val7) {
+            continue;
+        }
+        uint8_t msg[3] = {0xB0, static_cast<uint8_t>(hw_note), val7};
+        if (write_all(msg, sizeof(msg))) {
+            prev_btn_leds_[i] = val7;
+        }
+    }
+    btn_leds_initialized_ = true;
 }
 
 void MidiSurface::dispatch_msg(Engine& engine, uint8_t status, uint8_t d1, uint8_t d2) {

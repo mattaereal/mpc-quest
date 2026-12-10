@@ -9,6 +9,8 @@
   --amber: #ffaa00;
   --magenta: #ff33cc;
   --lime: #55ff44;
+  --red: #ff4455;
+  --green: #30e876;
 }
 
 * { box-sizing: border-box; }
@@ -64,10 +66,11 @@ body {
 }
 .tool-btn.ready {
   background: #14492b;
-  border-color: #30e876;
+  border-color: var(--green);
 }
 
 .stage {
+  position: relative;
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -76,9 +79,32 @@ body {
   gap: 18px;
 }
 
+.status-toast {
+  position: fixed;
+  top: 64px;
+  left: 50%;
+  transform: translate(-50%, -8px);
+  z-index: 50;
+  background: rgba(16, 22, 34, 0.96);
+  color: #e6fbff;
+  border: 1px solid var(--cyan);
+  border-radius: 8px;
+  padding: 8px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+.status-toast.visible {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
 .mpc-chassis {
   width: 100%;
-  max-width: 860px;
+  max-width: 920px;
   background: linear-gradient(180deg, #212633 0%, #161a24 100%);
   border: 2px solid var(--chassis-border);
   border-radius: 16px;
@@ -86,15 +112,25 @@ body {
   box-shadow: 0 22px 60px rgba(0, 0, 0, 0.55);
 }
 
-.chassis-top {
+.chassis-top,
+.pads-deck {
   display: grid;
-  grid-template-columns: 160px 1fr 165px;
+  grid-template-columns: 170px 1fr 176px;
   gap: 16px;
+}
+
+.chassis-top {
   align-items: start;
   margin-bottom: 18px;
 }
 
-.knobs-col, .controls-col {
+.pads-deck {
+  align-items: center;
+}
+
+.knobs-col,
+.controls-col,
+.bank-col {
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -107,6 +143,7 @@ body {
 .knob-group label {
   display: flex;
   justify-content: space-between;
+  gap: 6px;
   font-size: 11px;
   font-weight: 700;
   color: var(--muted);
@@ -148,6 +185,19 @@ body {
   width: 492px;
 }
 
+.controls-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.enc-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
 .hw-btn {
   background: #252c3c;
   color: var(--text);
@@ -158,20 +208,40 @@ body {
   font-weight: 700;
   cursor: pointer;
   user-select: none;
+  touch-action: none;
+  transition: background 0.08s ease, border-color 0.08s ease, box-shadow 0.08s ease, transform 0.04s ease;
 }
-.hw-btn:active, .hw-btn.pressed {
+.hw-btn:active,
+.hw-btn.pressed {
   transform: translateY(1px);
   background: #354159;
   border-color: var(--cyan);
 }
+
+.hw-btn.pwr {
+  background: #3d1820;
+  border-color: #b83242;
+  color: #ffc8cf;
+  font-size: 10px;
+  padding: 3px 8px;
+  letter-spacing: 0.05em;
+}
+.hw-btn.pwr:hover {
+  background: #52202b;
+  border-color: var(--red);
+}
+
 .hw-btn.play { border-color: #2bc466; color: #a8f7c4; }
 .hw-btn.stop { border-color: #d9534f; color: #ffb3b3; }
+.hw-btn.rec { border-color: #7c3844; color: #f6c4cc; }
+
 .hw-btn.wheel {
   border-radius: 50%;
   width: 54px;
   height: 54px;
   font-size: 11px;
 }
+
 .hw-btn kbd {
   background: #141822;
   border: 1px solid #343f58;
@@ -182,13 +252,51 @@ body {
   margin-left: 3px;
 }
 
-.encoder-box { text-align: center; }
-.enc-label {
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--muted);
-  margin-bottom: 6px;
+/* Hardware LED glow states driven by mq_get_button_leds() */
+.hw-btn.led-on {
+  border-color: var(--amber);
+  background: #2f2a22;
+  color: #fff4d9;
+  box-shadow: 0 0 10px rgba(255, 170, 0, calc(0.45 * var(--led-alpha, 1))),
+              inset 0 0 8px rgba(255, 170, 0, calc(0.22 * var(--led-alpha, 1)));
 }
+
+.hw-btn.soft.led-on,
+.hw-btn.wheel.led-on {
+  border-color: var(--cyan);
+  background: #17303c;
+  color: #e6fbff;
+  box-shadow: 0 0 10px rgba(0, 229, 255, calc(0.48 * var(--led-alpha, 1))),
+              inset 0 0 8px rgba(0, 229, 255, calc(0.22 * var(--led-alpha, 1)));
+}
+
+.hw-btn.play.led-on {
+  border-color: var(--green);
+  background: #163826;
+  color: #d8ffe7;
+  box-shadow: 0 0 12px rgba(48, 232, 118, calc(0.55 * var(--led-alpha, 1))),
+              inset 0 0 8px rgba(48, 232, 118, calc(0.25 * var(--led-alpha, 1)));
+}
+
+.hw-btn.stop.led-on,
+.hw-btn.rec.led-on,
+.hw-btn.pwr.led-on {
+  border-color: var(--red);
+  background: #421922;
+  color: #ffdce1;
+  box-shadow: 0 0 11px rgba(255, 68, 85, calc(0.55 * var(--led-alpha, 1))),
+              inset 0 0 8px rgba(255, 68, 85, calc(0.25 * var(--led-alpha, 1)));
+}
+
+/* Smart-latch Shift state */
+.hw-btn.shift-btn.latched {
+  border-color: var(--amber);
+  background: #473210;
+  color: #ffe3a3;
+  box-shadow: 0 0 14px rgba(255, 170, 0, 0.72), inset 0 0 10px rgba(255, 170, 0, 0.35);
+}
+
+.encoder-box { text-align: center; }
 .enc-row {
   display: flex;
   align-items: center;
@@ -201,11 +309,58 @@ body {
   gap: 6px;
 }
 
+.bank-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.hw-btn.bank-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 58px;
+  padding: 6px 4px;
+  font-size: 10px;
+  line-height: 1.15;
+  letter-spacing: 0.02em;
+  text-align: center;
+}
+.hw-btn.bank-btn::before {
+  content: "";
+  width: 18px;
+  height: 3px;
+  border-radius: 2px;
+  background: #353f56;
+  margin-bottom: 2px;
+  transition: background 0.08s ease, box-shadow 0.08s ease;
+}
+.hw-btn.bank-btn.led-on::before {
+  background: var(--amber);
+  box-shadow: 0 0 7px rgba(255, 170, 0, 0.85);
+}
+.hw-btn.bank-btn.rec.led-on::before {
+  background: var(--red);
+  box-shadow: 0 0 7px rgba(255, 68, 85, 0.85);
+}
+.hw-btn.shift-btn.latched::before {
+  background: #ffd166;
+  box-shadow: 0 0 8px rgba(255, 195, 60, 0.95);
+}
+.hw-btn.bank-btn kbd {
+  margin-left: 0;
+  font-size: 9px;
+  padding: 0 4px;
+}
+
 .pad-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 12px;
-  max-width: 560px;
+  width: 100%;
+  max-width: 500px;
   margin: 0 auto;
 }
 
@@ -219,6 +374,7 @@ body {
   font-weight: 700;
   cursor: pointer;
   user-select: none;
+  touch-action: none;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -248,7 +404,7 @@ body {
 
 .legend {
   width: 100%;
-  max-width: 860px;
+  max-width: 920px;
   background: #121621;
   border: 1px solid var(--chassis-border);
   border-radius: 10px;
@@ -265,8 +421,14 @@ body {
   border-radius: 4px;
 }
 
-@media (max-width: 860px) {
+@media (max-width: 900px) {
   .chassis-top { grid-template-columns: 1fr; }
+  .pads-deck { grid-template-columns: 1fr 1fr; }
+  .pad-grid { grid-column: 1 / -1; order: -1; }
   #lcd { width: 320px; height: 240px; }
   .softkeys { width: 332px; }
+}
+
+@media (max-width: 560px) {
+  .pads-deck { grid-template-columns: 1fr; }
 }

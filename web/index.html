@@ -10,7 +10,7 @@
   <header class="topbar">
     <div class="brand">
       <span class="badge">MPC QUEST OS</span>
-      <span class="subtitle">Browser Simulator (exact C++17 core via WASM)</span>
+      <span class="subtitle">v0.4.0 Browser Simulator (exact C++17 core via WASM)</span>
     </div>
     <div class="toolbar">
       <button id="btn-audio" class="tool-btn accent">Enable Audio</button>
@@ -22,23 +22,25 @@
   </header>
 
   <main class="stage">
+    <div id="status-toast" class="status-toast" role="status" aria-live="polite"></div>
+
     <section class="mpc-chassis" aria-label="Akai MPC Sample Simulator">
       <div class="chassis-top">
         <div class="knobs-col">
           <div class="knob-group">
             <label for="knob-vol">MAIN VOL <span id="val-vol">85%</span></label>
-            <input id="knob-vol" type="range" min="0" max="127" value="110">
+            <input id="knob-vol" type="range" min="0" max="127" value="117">
           </div>
           <div class="knob-group">
-            <label for="knob-k1">K1 GHOST <span id="val-k1">0%</span></label>
+            <label for="knob-k1"><span id="lbl-k1">K1 GHOST</span> <span id="val-k1">0%</span></label>
             <input id="knob-k1" type="range" min="0" max="127" value="0">
           </div>
           <div class="knob-group">
-            <label for="knob-k2">K2 BACKING <span id="val-k2">78%</span></label>
+            <label for="knob-k2"><span id="lbl-k2">K2 BACKING</span> <span id="val-k2">78%</span></label>
             <input id="knob-k2" type="range" min="0" max="127" value="99">
           </div>
           <div class="knob-group">
-            <label for="knob-k3">K3 FILTER <span id="val-k3">100%</span></label>
+            <label for="knob-k3"><span id="lbl-k3">K3 FILTER</span> <span id="val-k3">100%</span></label>
             <input id="knob-k3" type="range" min="0" max="127" value="127">
           </div>
         </div>
@@ -55,8 +57,11 @@
         </div>
 
         <div class="controls-col">
+          <div class="controls-header">
+            <span class="enc-label">DATA WHEEL</span>
+            <button class="hw-btn pwr" data-btn="24" title="Power / System Menu">PWR</button>
+          </div>
           <div class="encoder-box">
-            <div class="enc-label">DATA WHEEL</div>
             <div class="enc-row">
               <button class="hw-btn small" id="enc-left" title="Wheel Left (-)">&lt; <kbd>[</kbd></button>
               <button class="hw-btn wheel" data-btn="8" title="Wheel Push">PUSH</button>
@@ -72,8 +77,36 @@
         </div>
       </div>
 
-      <div class="pad-grid" id="pad-grid">
-        <!-- Populated by app.js in physical layout: Row 4 (13-16) top -> Row 1 (1-4) bottom -->
+      <div class="pads-deck">
+        <div class="bank-col" aria-label="Left Hardware Buttons">
+          <div class="bank-grid">
+            <button class="hw-btn bank-btn shift-btn" data-btn="5" title="Hold Shift key or click to latch"><span>SHIFT</span><kbd>Shf</kbd></button>
+            <button class="hw-btn bank-btn" data-btn="15" title="Toggle Standard / Mirrored Layout"><span>PAD BANK</span><kbd>B</kbd></button>
+            <button class="hw-btn bank-btn" data-btn="19"><span>16 LVL</span><kbd>G</kbd></button>
+            <button class="hw-btn bank-btn" data-btn="14"><span>NOTE RPT</span><kbd>N</kbd></button>
+            <button class="hw-btn bank-btn" data-btn="13"><span>ERASE</span><kbd>Bksp</kbd></button>
+            <button class="hw-btn bank-btn" data-btn="17"><span>MUTE</span><kbd>M</kbd></button>
+            <button class="hw-btn bank-btn" data-btn="18"><span>LOOP</span><kbd>O</kbd></button>
+            <button class="hw-btn bank-btn" data-btn="16"><span>CHOP</span><kbd>H</kbd></button>
+          </div>
+        </div>
+
+        <div class="pad-grid" id="pad-grid">
+          <!-- Populated by app.js in physical layout: Row 4 (13-16) top -> Row 1 (1-4) bottom -->
+        </div>
+
+        <div class="bank-col" aria-label="Right Hardware Buttons">
+          <div class="bank-grid">
+            <button class="hw-btn bank-btn" data-btn="11"><span>SAMPLE</span></button>
+            <button class="hw-btn bank-btn" data-btn="12"><span>SEQ</span></button>
+            <button class="hw-btn bank-btn" data-btn="9"><span>PAD FX</span></button>
+            <button class="hw-btn bank-btn" data-btn="10"><span>KNOB FX</span></button>
+            <button class="hw-btn bank-btn" data-btn="20"><span>SMP SEL</span><kbd>P</kbd></button>
+            <button class="hw-btn bank-btn" data-btn="21"><span>TAP TMP</span></button>
+            <button class="hw-btn bank-btn rec" data-btn="22"><span>SMP REC</span></button>
+            <button class="hw-btn bank-btn rec" data-btn="23"><span>SEQ REC</span></button>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -81,8 +114,8 @@
       <h2>Quick controls</h2>
       <ul>
         <li><strong>Pads (4x4):</strong> Row 4 = <code>1 2 3 4</code> (Lime), Row 3 = <code>Q W E R</code> (Magenta), Row 2 = <code>A S D F</code> (Amber), Row 1 = <code>Z X C V</code> (Cyan).</li>
-        <li><strong>Soft keys:</strong> <code>J</code> = B1, <code>K</code> = B2, <code>L</code> = B3.</li>
-        <li><strong>Transport:</strong> <code>Space</code> = Play / Start, <code>Esc</code> = Stop / Back, <code>[</code> / <code>]</code> = Wheel / Practice Speed.</li>
+        <li><strong>Soft keys &amp; Transport:</strong> <code>J</code> / <code>K</code> / <code>L</code> = B1 / B2 / B3, <code>Space</code> = Play / Start, <code>Esc</code> = Stop / Back, <code>-</code> / <code>=</code> = Speed / - +, <code>[</code> / <code>]</code> = Data Wheel.</li>
+        <li><strong>Hardware buttons:</strong> <code>Shift</code> = hold or click on-screen <code>SHIFT</code> to latch, <code>Backspace</code> = Erase / Undo, <code>M</code> = Mute, <code>B</code> = Pad Bank, <code>G</code> = 16 Lvl, <code>N</code> = Note Rpt, <code>O</code> = Loop, <code>H</code> = Chop, <code>P</code> = Smp Sel, plus clickable <code>PWR</code> &amp; mode buttons.</li>
         <li><strong>Status:</strong> <span id="status-line">Loading WASM core...</span></li>
       </ul>
     </aside>

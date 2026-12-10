@@ -17,8 +17,14 @@ inline uint32_t rd_u32_le(const uint8_t* p) {
            (static_cast<uint32_t>(p[3]) << 24);
 }
 
+inline float sanitize_f32(float x) {
+    // Reject NaN/Inf safely without <cmath>
+    if (!(x == x) || x < -10.0f || x > 10.0f) return 0.0f;
+    return clampf(x, -1.0f, 1.0f);
+}
+
 inline int16_t float_to_s16(float x) {
-    x = clampf(x, -1.0f, 1.0f);
+    x = sanitize_f32(x);
     return static_cast<int16_t>(x * 32767.0f);
 }
 
@@ -38,19 +44,34 @@ void AudioEngine::init() {
     q_head_.store_relaxed(0);
     q_tail_.store_relaxed(0);
     master_vol_.store(0.85f);
-    filter_cutoff_.store(1.0f);
-    filter_reso_.store(0.15f);
-    svf_ic1_l_ = svf_ic2_l_ = 0.0f;
-    svf_ic1_r_ = svf_ic2_r_ = 0.0f;
+    reset_fx();
+    sm_lpf_ = 1.0f;
+    sm_reso_ = 0.14f;
+    sm_hpf_ = 0.0f;
+    sm_pan_ = 0.0f;
+    sm_slicer_depth_ = 0.0f;
+    svf_lp_ic1_l_ = svf_lp_ic2_l_ = svf_lp_ic1_r_ = svf_lp_ic2_r_ = 0.0f;
+    svf_hp_ic1_l_ = svf_hp_ic2_l_ = svf_hp_ic1_r_ = svf_hp_ic2_r_ = 0.0f;
+    slicer_phase_ = 0.0f;
+    slicer_env_ = 1.0f;
     generate_click_samples();
 }
 
+void AudioEngine::reset_fx() {
+    filter_lpf_.store(1.0f);
+    filter_reso_.store(0.14f);
+    filter_hpf_.store(0.0f);
+    master_pan_.store(0.0f);
+    slicer_rate_hz_.store(4.0f);
+    slicer_depth_.store(0.0f);
+}
+
 void AudioEngine::reset_samples() {
-    for (int i = 0; i < kMaxVoices; ++i) {
-        voices_[i].active = false;
-    }
+    for (int i = 0; i < kMaxVoices; ++i) voices_[i].active = false;
     mem_zero(slots_, sizeof(slots_));
     pool_used_ = 0;
+    svf_lp_ic1_l_ = svf_lp_ic2_l_ = svf_lp_ic1_r_ = svf_lp_ic2_r_ = 0.0f;
+    svf_hp_ic1_l_ = svf_hp_ic2_l_ = svf_hp_ic1_r_ = svf_hp_ic2_r_ = 0.0f;
     generate_click_samples();
 }
 
@@ -89,16 +110,15 @@ bool AudioEngine::load_wav(int slot, const uint8_t* data, size_t size) {
     uint32_t sr = 0;
     uint16_t bits = 0;
     const uint8_t* pcm_data = nullptr;
-    uint32_t pcm_bytes = 0;
+    size_t pcm_bytes = 0;
 
     size_t pos = 12;
-    while (pos + 8 <= size) {
+    while (pos <= size && size - pos >= 8) {
         const uint8_t* cid = data + pos;
-        uint32_t csize = rd_u32_le(data + pos + 4);
+        uint32_t raw_csize = rd_u32_le(data + pos + 4);
         pos += 8;
-        if (pos + csize > size) {
-            csize = static_cast<uint32_t>(size - pos);
-        }
+        size_t rem = size - pos;
+        size_t csize = (static_cast<size_t>(raw_csize) > rem) ? rem : static_cast<size_t>(raw_csize);
 
         if (cid[0] == 'f' && cid[1] == 'm' && cid[2] == 't' && cid[3] == ' ' && csize >= 16) {
             audio_fmt = rd_u16_le(data + pos);
@@ -110,7 +130,9 @@ bool AudioEngine::load_wav(int slot, const uint8_t* data, size_t size) {
             pcm_bytes = csize;
             break;
         }
-        pos += csize + (csize & 1u);
+        size_t step = csize + (csize & 1u);
+        if (step > size - pos) break;
+        pos += step;
     }
 
     if (!pcm_data || pcm_bytes == 0 || channels == 0 || channels > 2 || sr < 8000 || sr > 192000) {
@@ -124,7 +146,7 @@ bool AudioEngine::load_wav(int slot, const uint8_t* data, size_t size) {
     uint32_t bytes_per_sample = bits / 8;
     uint32_t frame_bytes = bytes_per_sample * channels;
     if (frame_bytes == 0) return false;
-    uint32_t src_frames = pcm_bytes / frame_bytes;
+    uint32_t src_frames = static_cast<uint32_t>(pcm_bytes / frame_bytes);
     if (src_frames == 0) return false;
 
     uint32_t max_dst_frames = static_cast<uint32_t>(kSampleRate * 6);
@@ -132,17 +154,17 @@ bool AudioEngine::load_wav(int slot, const uint8_t* data, size_t size) {
     uint32_t dst_frames = static_cast<uint32_t>(static_cast<double>(src_frames) / ratio);
     if (dst_frames == 0) dst_frames = 1;
     if (dst_frames > max_dst_frames) dst_frames = max_dst_frames;
-    if (pool_used_ + dst_frames > kSamplePoolCapacity) {
-        if (pool_used_ >= kSamplePoolCapacity) return false;
+    if (pool_used_ >= kSamplePoolCapacity) return false;
+    if (dst_frames > kSamplePoolCapacity - pool_used_) {
         dst_frames = kSamplePoolCapacity - pool_used_;
     }
 
     auto read_frame_mono = [&](uint32_t frame_idx) -> float {
         if (frame_idx >= src_frames) frame_idx = src_frames - 1;
-        const uint8_t* f = pcm_data + frame_idx * frame_bytes;
+        const uint8_t* f = pcm_data + static_cast<size_t>(frame_idx) * frame_bytes;
         float sum = 0.0f;
         for (uint16_t ch = 0; ch < channels; ++ch) {
-            const uint8_t* s = f + ch * bytes_per_sample;
+            const uint8_t* s = f + static_cast<size_t>(ch) * bytes_per_sample;
             float v = 0.0f;
             if (audio_fmt == 1 && bits == 16) {
                 int16_t iv = static_cast<int16_t>(rd_u16_le(s));
@@ -159,7 +181,7 @@ bool AudioEngine::load_wav(int slot, const uint8_t* data, size_t size) {
                 uint32_t bits32 = rd_u32_le(s);
                 float fv = 0.0f;
                 mem_copy(&fv, &bits32, 4);
-                v = clampf(fv, -1.0f, 1.0f);
+                v = sanitize_f32(fv);
             }
             sum += v;
         }
@@ -236,11 +258,10 @@ void AudioEngine::generate_synth_sample(int slot, SynthVoiceType type) {
                 float n = xorshift_noise(rng);
                 float hp = n - hp_prev * 0.72f;
                 hp_prev = n;
-                float burst = 0.0f;
-                if (t < 0.010f) burst = expf_mq(-t * 180.0f);
-                else if (t < 0.020f) burst = expf_mq(-(t - 0.010f) * 180.0f);
-                else if (t < 0.030f) burst = expf_mq(-(t - 0.020f) * 180.0f);
-                else burst = expf_mq(-(t - 0.030f) * 14.0f);
+                float burst = (t < 0.010f) ? expf_mq(-t * 180.0f)
+                            : (t < 0.020f) ? expf_mq(-(t - 0.010f) * 180.0f)
+                            : (t < 0.030f) ? expf_mq(-(t - 0.020f) * 180.0f)
+                            : expf_mq(-(t - 0.030f) * 14.0f);
                 out = tanhf_mq(hp * burst * 1.45f) * 0.82f;
                 break;
             }
@@ -264,7 +285,7 @@ void AudioEngine::generate_synth_sample(int slot, SynthVoiceType type) {
                 hp_prev = n;
                 float f1 = (type == SynthVoiceType::Ride) ? 4600.0f : 5200.0f;
                 float metal = sinf_mq(kTwoPi * f1 * t) * 0.30f + sinf_mq(kTwoPi * 7400.0f * t) * 0.25f;
-                out = (hp * 0.68f + metal) * expf_mq(-t * 6.5f) * 0.62f;
+                out = (hp * 0.68f + metal) * expf_mq(-t * 6.5f) * 0.58f;
                 break;
             }
             case SynthVoiceType::TomLow:
@@ -314,9 +335,7 @@ void AudioEngine::generate_synth_sample(int slot, SynthVoiceType type) {
 
 void AudioEngine::ensure_synth_fallbacks(const PadDef pads[kTotalSampleSlots]) {
     for (int i = 0; i < kTotalSampleSlots; ++i) {
-        if (!slots_[i].loaded) {
-            generate_synth_sample(i, pads[i].synth_fallback);
-        }
+        if (!slots_[i].loaded) generate_synth_sample(i, pads[i].synth_fallback);
     }
 }
 
@@ -355,9 +374,22 @@ void AudioEngine::set_master_volume(float vol_0_1) {
     master_vol_.store(clampf(vol_0_1, 0.0f, 1.0f));
 }
 
-void AudioEngine::set_filter(float cutoff_norm_0_1, float reso_norm_0_1) {
-    filter_cutoff_.store(clampf(cutoff_norm_0_1, 0.0f, 1.0f));
+void AudioEngine::set_filter(float lpf_norm_0_1, float reso_norm_0_1) {
+    filter_lpf_.store(clampf(lpf_norm_0_1, 0.0f, 1.0f));
     filter_reso_.store(clampf(reso_norm_0_1, 0.0f, 1.0f));
+}
+
+void AudioEngine::set_highpass(float hpf_norm_0_1) {
+    filter_hpf_.store(clampf(hpf_norm_0_1, 0.0f, 1.0f));
+}
+
+void AudioEngine::set_master_pan(float pan_m1_p1) {
+    master_pan_.store(clampf(pan_m1_p1, -1.0f, 1.0f));
+}
+
+void AudioEngine::set_slicer(float rate_hz, float depth_0_1) {
+    slicer_rate_hz_.store(clampf(rate_hz, 0.5f, 32.0f));
+    slicer_depth_.store(clampf(depth_0_1, 0.0f, 1.0f));
 }
 
 void AudioEngine::drain_triggers() {
@@ -370,9 +402,7 @@ void AudioEngine::drain_triggers() {
 
         const SampleSlot* slot = nullptr;
         if (cmd.kind == 0) {
-            if (cmd.slot < kTotalSampleSlots && slots_[cmd.slot].loaded) {
-                slot = &slots_[cmd.slot];
-            }
+            if (cmd.slot < kTotalSampleSlots && slots_[cmd.slot].loaded) slot = &slots_[cmd.slot];
         } else {
             slot = (cmd.slot != 0) ? &click_hi_ : &click_lo_;
             if (!slot->loaded) slot = nullptr;
@@ -381,23 +411,15 @@ void AudioEngine::drain_triggers() {
 
         if (cmd.kind == 0 && cmd.choke_group >= 0) {
             for (int i = 0; i < kMaxVoices; ++i) {
-                if (voices_[i].active && voices_[i].choke_group == cmd.choke_group) {
-                    voices_[i].active = false;
-                }
+                if (voices_[i].active && voices_[i].choke_group == cmd.choke_group) voices_[i].active = false;
             }
         }
 
         int chosen = -1;
         uint32_t max_pos = 0;
         for (int i = 0; i < kMaxVoices; ++i) {
-            if (!voices_[i].active) {
-                chosen = i;
-                break;
-            }
-            if (voices_[i].pos >= max_pos) {
-                max_pos = voices_[i].pos;
-                chosen = i;
-            }
+            if (!voices_[i].active) { chosen = i; break; }
+            if (voices_[i].pos >= max_pos) { max_pos = voices_[i].pos; chosen = i; }
         }
         if (chosen < 0) chosen = 0;
 
@@ -419,22 +441,23 @@ void AudioEngine::render(float* out_l, float* out_r, int frames) {
     drain_triggers();
 
     float vol = master_vol_.load();
-    float cut_norm = filter_cutoff_.load();
-    float res_norm = filter_reso_.load();
+    float tgt_lpf = filter_lpf_.load();
+    float tgt_reso = filter_reso_.load();
+    float tgt_hpf = filter_hpf_.load();
+    float tgt_pan = master_pan_.load();
+    float rate_hz = slicer_rate_hz_.load();
+    float tgt_depth = slicer_depth_.load();
 
-    bool use_filter = (cut_norm < 0.97f);
-    float g = 0.0f, k = 1.0f, a1 = 0.0f, a2 = 0.0f, a3 = 0.0f;
-    if (use_filter) {
-        float freq = 140.0f * expf_mq(cut_norm * 4.74f);
-        freq = clampf(freq, 120.0f, 16500.0f);
-        g = tanf_mq(kPi * freq / static_cast<float>(kSampleRate));
-        k = 2.0f - 1.82f * res_norm;
-        a1 = 1.0f / (1.0f + g * (g + k));
-        a2 = g * a1;
-        a3 = g * a2;
-    }
+    const float phase_inc = rate_hz / static_cast<float>(kSampleRate);
 
     for (int i = 0; i < frames; ++i) {
+        // Smooth parameters per-sample to eliminate clicks & zipper noise
+        sm_lpf_ += 0.0028f * (tgt_lpf - sm_lpf_);
+        sm_reso_ += 0.0028f * (tgt_reso - sm_reso_);
+        sm_hpf_ += 0.0028f * (tgt_hpf - sm_hpf_);
+        sm_pan_ += 0.0028f * (tgt_pan - sm_pan_);
+        sm_slicer_depth_ += 0.0040f * (tgt_depth - sm_slicer_depth_);
+
         float mix_l = 0.0f;
         float mix_r = 0.0f;
 
@@ -445,25 +468,93 @@ void AudioEngine::render(float* out_l, float* out_r, int frames) {
             mix_l += s * vc.gain_l;
             mix_r += s * vc.gain_r;
             vc.pos++;
-            if (vc.pos >= vc.length) {
-                vc.active = false;
+            if (vc.pos >= vc.length) vc.active = false;
+        }
+
+        // 1. Smoothed Cytomic Low-Pass SVF (musical headroom for high resonance)
+        if (sm_lpf_ < 0.992f || sm_reso_ > 0.22f) {
+            float freq = 130.0f * expf_mq(sm_lpf_ * 4.95f); // 130 Hz .. ~18.4 kHz
+            freq = clampf(freq, 110.0f, 18500.0f);
+            float g = tanf_mq(kPi * freq / static_cast<float>(kSampleRate));
+            float k = 2.0f - 1.84f * sm_reso_;
+            float a1 = 1.0f / (1.0f + g * (g + k));
+            float a2 = g * a1;
+            float a3 = g * a2;
+
+            float in_l = mix_l * 0.78f;
+            float v3_l = in_l - svf_lp_ic2_l_;
+            float v1_l = a1 * svf_lp_ic1_l_ + a2 * v3_l;
+            float v2_l = svf_lp_ic2_l_ + a2 * svf_lp_ic1_l_ + a3 * v3_l;
+            svf_lp_ic1_l_ = tanhf_mq(2.0f * v1_l - svf_lp_ic1_l_);
+            svf_lp_ic2_l_ = 2.0f * v2_l - svf_lp_ic2_l_;
+            mix_l = v2_l * 1.25f;
+
+            float in_r = mix_r * 0.78f;
+            float v3_r = in_r - svf_lp_ic2_r_;
+            float v1_r = a1 * svf_lp_ic1_r_ + a2 * v3_r;
+            float v2_r = svf_lp_ic2_r_ + a2 * svf_lp_ic1_r_ + a3 * v3_r;
+            svf_lp_ic1_r_ = tanhf_mq(2.0f * v1_r - svf_lp_ic1_r_);
+            svf_lp_ic2_r_ = 2.0f * v2_r - svf_lp_ic2_r_;
+            mix_r = v2_r * 1.25f;
+        } else {
+            svf_lp_ic1_l_ *= 0.99f; svf_lp_ic2_l_ *= 0.99f;
+            svf_lp_ic1_r_ *= 0.99f; svf_lp_ic2_r_ *= 0.99f;
+        }
+
+        // 2. Smoothed High-Pass SVF (for subtractive mixing / DJ buildup)
+        if (sm_hpf_ > 0.015f) {
+            float hfreq = 35.0f * expf_mq(sm_hpf_ * 4.85f); // 35 Hz .. ~4.5 kHz
+            hfreq = clampf(hfreq, 30.0f, 5200.0f);
+            float g = tanf_mq(kPi * hfreq / static_cast<float>(kSampleRate));
+            float k = 1.45f;
+            float a1 = 1.0f / (1.0f + g * (g + k));
+            float a2 = g * a1;
+            float a3 = g * a2;
+
+            float v3_l = mix_l - svf_hp_ic2_l_;
+            float v1_l = a1 * svf_hp_ic1_l_ + a2 * v3_l;
+            float v2_l = svf_hp_ic2_l_ + a2 * svf_hp_ic1_l_ + a3 * v3_l;
+            svf_hp_ic1_l_ = 2.0f * v1_l - svf_hp_ic1_l_;
+            svf_hp_ic2_l_ = 2.0f * v2_l - svf_hp_ic2_l_;
+            mix_l = mix_l - k * v1_l - v2_l;
+
+            float v3_r = mix_r - svf_hp_ic2_r_;
+            float v1_r = a1 * svf_hp_ic1_r_ + a2 * v3_r;
+            float v2_r = svf_hp_ic2_r_ + a2 * svf_hp_ic1_r_ + a3 * v3_r;
+            svf_hp_ic1_r_ = 2.0f * v1_r - svf_hp_ic1_r_;
+            svf_hp_ic2_r_ = 2.0f * v2_r - svf_hp_ic2_r_;
+            mix_r = mix_r - k * v1_r - v2_r;
+        } else {
+            svf_hp_ic1_l_ *= 0.99f; svf_hp_ic2_l_ *= 0.99f;
+            svf_hp_ic1_r_ *= 0.99f; svf_hp_ic2_r_ *= 0.99f;
+        }
+
+        // 3. Stereo Cross-Panner (preserves panned elements across stereo field)
+        if (fabsf_mq(sm_pan_) > 0.01f) {
+            if (sm_pan_ < 0.0f) {
+                float amt = -sm_pan_;
+                float nl = mix_l + amt * 0.65f * mix_r;
+                float nr = mix_r * (1.0f - amt);
+                mix_l = nl; mix_r = nr;
+            } else {
+                float amt = sm_pan_;
+                float nr = mix_r + amt * 0.65f * mix_l;
+                float nl = mix_l * (1.0f - amt);
+                mix_l = nl; mix_r = nr;
             }
         }
 
-        if (use_filter) {
-            float v3_l = mix_l - svf_ic2_l_;
-            float v1_l = a1 * svf_ic1_l_ + a2 * v3_l;
-            float v2_l = svf_ic2_l_ + a2 * svf_ic1_l_ + a3 * v3_l;
-            svf_ic1_l_ = 2.0f * v1_l - svf_ic1_l_;
-            svf_ic2_l_ = 2.0f * v2_l - svf_ic2_l_;
-            mix_l = v2_l;
-
-            float v3_r = mix_r - svf_ic2_r_;
-            float v1_r = a1 * svf_ic1_r_ + a2 * v3_r;
-            float v2_r = svf_ic2_r_ + a2 * svf_ic1_r_ + a3 * v3_r;
-            svf_ic1_r_ = 2.0f * v1_r - svf_ic1_r_;
-            svf_ic2_r_ = 2.0f * v2_r - svf_ic2_r_;
-            mix_r = v2_r;
+        // 4. Sample-Clocked Smooth Rhythmic Slicer/Gate (zero audio-thread races!)
+        slicer_phase_ += phase_inc;
+        if (slicer_phase_ >= 1.0f) slicer_phase_ -= 1.0f;
+        if (sm_slicer_depth_ > 0.01f) {
+            float target_gate = (slicer_phase_ < 0.52f) ? 1.0f : 0.0f;
+            slicer_env_ += 0.014f * (target_gate - slicer_env_); // ~5ms anti-click slew
+            float g = 1.0f - sm_slicer_depth_ * (1.0f - slicer_env_);
+            mix_l *= g;
+            mix_r *= g;
+        } else {
+            slicer_env_ = 1.0f;
         }
 
         out_l[i] = tanhf_mq(mix_l * vol);

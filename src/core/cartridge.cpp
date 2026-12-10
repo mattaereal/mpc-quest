@@ -182,6 +182,72 @@ LessonMode parse_lesson_mode(const char* s) {
     return LessonMode::BeatHighway;
 }
 
+Button parse_button_name(const char* s) {
+    if (str_ieq(s, "sample_select")) return Button::SampleSelect;
+    if (str_ieq(s, "erase")) return Button::Erase;
+    if (str_ieq(s, "note_repeat")) return Button::NoteRepeat;
+    if (str_ieq(s, "chop")) return Button::Chop;
+    if (str_ieq(s, "sixteen_levels")) return Button::SixteenLevels;
+    if (str_ieq(s, "mute")) return Button::Mute;
+    if (str_ieq(s, "loop")) return Button::Loop;
+    if (str_ieq(s, "pad_bank")) return Button::PadBank;
+    if (str_ieq(s, "pad_fx")) return Button::PadFx;
+    if (str_ieq(s, "knob_fx")) return Button::KnobFx;
+    if (str_ieq(s, "sample")) return Button::Sample;
+    if (str_ieq(s, "seq")) return Button::Seq;
+    if (str_ieq(s, "tap_tempo")) return Button::TapTempo;
+    if (str_ieq(s, "pad")) return Button::Count;
+    if (str_ieq(s, "b1")) return Button::B1;
+    if (str_ieq(s, "b2")) return Button::B2;
+    if (str_ieq(s, "b3")) return Button::B3;
+    if (str_ieq(s, "play")) return Button::Play;
+    if (str_ieq(s, "stop")) return Button::Stop;
+    if (str_ieq(s, "shift")) return Button::Shift;
+    if (str_ieq(s, "minus")) return Button::Minus;
+    if (str_ieq(s, "plus")) return Button::Plus;
+    if (str_ieq(s, "wheel_push")) return Button::WheelPush;
+    if (str_ieq(s, "sample_record")) return Button::SampleRecord;
+    if (str_ieq(s, "seq_record")) return Button::SeqRecord;
+    if (str_ieq(s, "power")) return Button::Power;
+    return Button::Count;
+}
+
+Knob parse_knob_name(const char* s) {
+    if (str_ieq(s, "k1")) return Knob::K1;
+    if (str_ieq(s, "k2")) return Knob::K2;
+    if (str_ieq(s, "k3")) return Knob::K3;
+    if (str_ieq(s, "main_volume")) return Knob::MainVolume;
+    if (str_ieq(s, "fader")) return Knob::Fader;
+    return Knob::Count;
+}
+
+KnobFxParam parse_fx_param(const char* s) {
+    if (str_ieq(s, "lpf")) return KnobFxParam::LowPass;
+    if (str_ieq(s, "reso")) return KnobFxParam::Resonance;
+    if (str_ieq(s, "hpf")) return KnobFxParam::HighPass;
+    if (str_ieq(s, "pan")) return KnobFxParam::Pan;
+    if (str_ieq(s, "gate_rate")) return KnobFxParam::GateRate;
+    if (str_ieq(s, "gate_depth")) return KnobFxParam::GateDepth;
+    return KnobFxParam::LowPass;
+}
+
+uint8_t parse_payoff_fx(const char* s) {
+    if (str_ieq(s, "punch")) return 0;
+    if (str_ieq(s, "trim")) return 1;
+    if (str_ieq(s, "erase")) return 2;
+    if (str_ieq(s, "roll")) return 3;
+    if (str_ieq(s, "chop")) return 4;
+    if (str_ieq(s, "bass")) return 5;
+    if (str_ieq(s, "mute")) return 6;
+    if (str_ieq(s, "filter")) return 7;
+    if (str_ieq(s, "sample")) return 8;
+    if (str_ieq(s, "project")) return 9;
+    if (str_ieq(s, "quantize")) return 10;
+    if (str_ieq(s, "double")) return 11;
+    if (str_ieq(s, "resample")) return 12;
+    return 0;
+}
+
 void init_default_pads(PadDef pads[kTotalSampleSlots]) {
     // Standard Akai MPC / Melodics factory kit order:
     // Row 1 (0-3): Kick, Snare, Cl Hat, Op Hat
@@ -368,11 +434,181 @@ bool parse_note_entry(JsonReader& r, NoteEvent* arr, uint16_t& count, uint16_t m
     return true;
 }
 
-bool parse_lesson_entry(JsonReader& r, Cartridge& out) {
+bool parse_shortcut_entry(JsonReader& r, Cartridge& out, LessonDef& lesson) {
     if (!r.consume('{')) return false;
+    ShortcutStep st;
+    mem_zero(&st, sizeof(st));
+    st.btn = Button::Count;
+    st.pad = -1;
+
+    if (!r.consume('}')) {
+        while (true) {
+            char key[24];
+            if (!r.parse_string(key, sizeof(key))) return false;
+            if (!r.consume(':')) return false;
+
+            if (str_eq(key, "scenario")) {
+                if (!r.parse_string(st.scenario, sizeof(st.scenario))) return false;
+            } else if (str_eq(key, "feature")) {
+                if (!r.parse_string(st.feature, sizeof(st.feature))) return false;
+            } else if (str_eq(key, "hint")) {
+                if (!r.parse_string(st.hint, sizeof(st.hint))) return false;
+            } else if (str_eq(key, "btn") || str_eq(key, "button")) {
+                char bname[24];
+                if (!r.parse_string(bname, sizeof(bname))) return false;
+                st.btn = parse_button_name(bname);
+            } else if (str_eq(key, "pad")) {
+                double n = -1;
+                if (!r.parse_number(n)) return false;
+                int p = static_cast<int>(n);
+                st.pad = (p >= 0 && p < kNumPads) ? static_cast<int8_t>(p) : -1;
+            } else if (str_eq(key, "needs_shift") || str_eq(key, "shift")) {
+                bool b = false;
+                if (!r.parse_bool(b)) return false;
+                st.needs_shift = b;
+            } else if (str_eq(key, "time_limit_s") || str_eq(key, "time_limit")) {
+                double n = 0.0;
+                if (!r.parse_number(n)) return false;
+                st.time_limit_s = clampf(static_cast<float>(n), 0.0f, 60.0f);
+            } else if (str_eq(key, "payoff_fx") || str_eq(key, "payoff")) {
+                if (r.peek() == '"') {
+                    char pfx[24];
+                    if (!r.parse_string(pfx, sizeof(pfx))) return false;
+                    st.payoff_fx = parse_payoff_fx(pfx);
+                } else {
+                    double n = 0;
+                    if (!r.parse_number(n)) return false;
+                    st.payoff_fx = static_cast<uint8_t>(clampi(static_cast<int>(n), 0, 7));
+                }
+            } else {
+                if (!r.skip_value()) return false;
+            }
+
+            if (r.consume('}')) break;
+            if (!r.consume(',')) return false;
+        }
+    }
+
+    if (out.dojo_pool_count < kMaxDojoPool &&
+        (st.btn != Button::Count || (st.pad >= 0 && st.pad < kNumPads))) {
+        out.dojo_pool[out.dojo_pool_count++] = st;
+        lesson.sub_count++;
+    }
+    return true;
+}
+
+bool parse_knob_target_entry(JsonReader& r, Cartridge& out, LessonDef& lesson) {
+    if (!r.consume('{')) return false;
+    KnobTarget kt;
+    mem_zero(&kt, sizeof(kt));
+    kt.knob = Knob::K3;
+    kt.fx = KnobFxParam::LowPass;
+    kt.target = 0.5f;
+    kt.tolerance = 0.09f;
+    kt.hold_s = 0.55f;
+    kt.knob2 = Knob::Count;
+    kt.fx2 = KnobFxParam::Resonance;
+    kt.target2 = 0.5f;
+    kt.init_lpf = 1.0f;
+    kt.init_reso = 0.14f;
+    kt.init_hpf = 0.0f;
+    kt.init_pan = 0.5f;
+    kt.init_gate_rate = 0.5f;
+    kt.init_gate_depth = 0.0f;
+    kt.needs_headphones = false;
+
+    if (!r.consume('}')) {
+        while (true) {
+            char key[24];
+            if (!r.parse_string(key, sizeof(key))) return false;
+            if (!r.consume(':')) return false;
+
+            if (str_eq(key, "label")) {
+                if (!r.parse_string(kt.label, sizeof(kt.label))) return false;
+            } else if (str_eq(key, "cue")) {
+                if (!r.parse_string(kt.cue, sizeof(kt.cue))) return false;
+            } else if (str_eq(key, "knob")) {
+                char kname[24];
+                if (!r.parse_string(kname, sizeof(kname))) return false;
+                Knob parsed_k = parse_knob_name(kname);
+                if (parsed_k != Knob::Count) kt.knob = parsed_k;
+            } else if (str_eq(key, "fx")) {
+                char fname[24];
+                if (!r.parse_string(fname, sizeof(fname))) return false;
+                kt.fx = parse_fx_param(fname);
+            } else if (str_eq(key, "target")) {
+                double n = 0.5;
+                if (!r.parse_number(n)) return false;
+                kt.target = clampf(static_cast<float>(n), 0.0f, 1.0f);
+            } else if (str_eq(key, "tol") || str_eq(key, "tolerance")) {
+                double n = 0.09;
+                if (!r.parse_number(n)) return false;
+                kt.tolerance = clampf(static_cast<float>(n), 0.01f, 0.5f);
+            } else if (str_eq(key, "hold") || str_eq(key, "hold_s")) {
+                double n = 0.55;
+                if (!r.parse_number(n)) return false;
+                kt.hold_s = clampf(static_cast<float>(n), 0.05f, 5.0f);
+            } else if (str_eq(key, "knob2")) {
+                char kname[24];
+                if (!r.parse_string(kname, sizeof(kname))) return false;
+                kt.knob2 = parse_knob_name(kname);
+            } else if (str_eq(key, "fx2")) {
+                char fname[24];
+                if (!r.parse_string(fname, sizeof(fname))) return false;
+                kt.fx2 = parse_fx_param(fname);
+            } else if (str_eq(key, "target2")) {
+                double n = 0.5;
+                if (!r.parse_number(n)) return false;
+                kt.target2 = clampf(static_cast<float>(n), 0.0f, 1.0f);
+            } else if (str_eq(key, "init_lpf")) {
+                double n = 1.0;
+                if (!r.parse_number(n)) return false;
+                kt.init_lpf = clampf(static_cast<float>(n), 0.0f, 1.0f);
+            } else if (str_eq(key, "init_reso")) {
+                double n = 0.14;
+                if (!r.parse_number(n)) return false;
+                kt.init_reso = clampf(static_cast<float>(n), 0.0f, 1.0f);
+            } else if (str_eq(key, "init_hpf")) {
+                double n = 0.0;
+                if (!r.parse_number(n)) return false;
+                kt.init_hpf = clampf(static_cast<float>(n), 0.0f, 1.0f);
+            } else if (str_eq(key, "init_pan")) {
+                double n = 0.5;
+                if (!r.parse_number(n)) return false;
+                kt.init_pan = clampf(static_cast<float>(n), 0.0f, 1.0f);
+            } else if (str_eq(key, "init_gate_rate")) {
+                double n = 0.5;
+                if (!r.parse_number(n)) return false;
+                kt.init_gate_rate = clampf(static_cast<float>(n), 0.0f, 1.0f);
+            } else if (str_eq(key, "init_gate_depth")) {
+                double n = 0.0;
+                if (!r.parse_number(n)) return false;
+                kt.init_gate_depth = clampf(static_cast<float>(n), 0.0f, 1.0f);
+            } else if (str_eq(key, "needs_headphones") || str_eq(key, "headphones")) {
+                bool b = false;
+                if (!r.parse_bool(b)) return false;
+                kt.needs_headphones = b;
+            } else {
+                if (!r.skip_value()) return false;
+            }
+
+            if (r.consume('}')) break;
+            if (!r.consume(',')) return false;
+        }
+    }
+
+    if (out.knob_pool_count < kMaxKnobPool) {
+        out.knob_pool[out.knob_pool_count++] = kt;
+        lesson.sub_count++;
+    }
+    return true;
+}
+
+bool parse_lesson_entry(JsonReader& r, Cartridge& out) {
     if (out.lesson_count >= kMaxLessons) {
         return r.skip_value();
     }
+    if (!r.consume('{')) return false;
 
     LessonDef& lesson = out.lessons[out.lesson_count];
     mem_zero(&lesson, sizeof(lesson));
@@ -438,6 +674,28 @@ bool parse_lesson_entry(JsonReader& r, Cartridge& out) {
                         if (!r.consume(',')) return false;
                     }
                 }
+            } else if (str_eq(key, "shortcuts")) {
+                lesson.sub_offset = out.dojo_pool_count;
+                lesson.sub_count = 0;
+                if (!r.consume('[')) return false;
+                if (!r.consume(']')) {
+                    while (true) {
+                        if (!parse_shortcut_entry(r, out, lesson)) return false;
+                        if (r.consume(']')) break;
+                        if (!r.consume(',')) return false;
+                    }
+                }
+            } else if (str_eq(key, "targets")) {
+                lesson.sub_offset = out.knob_pool_count;
+                lesson.sub_count = 0;
+                if (!r.consume('[')) return false;
+                if (!r.consume(']')) {
+                    while (true) {
+                        if (!parse_knob_target_entry(r, out, lesson)) return false;
+                        if (r.consume(']')) break;
+                        if (!r.consume(',')) return false;
+                    }
+                }
             } else {
                 if (!r.skip_value()) return false;
             }
@@ -478,6 +736,44 @@ void add_lofi_backing(LessonDef& l, int bars) {
     }
 }
 
+void add_bass_backing(LessonDef& l, int bars) {
+    const uint8_t bass[4] = {16, 17, 18, 19};
+    for (int bar = 0; bar < bars; ++bar) {
+        float b = static_cast<float>(bar * 4);
+        int ci = bar & 3;
+        add_ev(l.backing, l.backing_count, kMaxBackingNotes, b + 0.0f, bass[ci], 98, true);
+        add_ev(l.backing, l.backing_count, kMaxBackingNotes, b + 2.5f, bass[ci], 84, false);
+    }
+}
+
+void add_groove_backing(LessonDef& l, int bars) {
+    add_lofi_backing(l, bars);
+    for (int bar = 0; bar < bars; ++bar) {
+        float b = static_cast<float>(bar * 4);
+        add_ev(l.backing, l.backing_count, kMaxBackingNotes, b + 0.0f, 0, 114, true);
+        add_ev(l.backing, l.backing_count, kMaxBackingNotes, b + 0.5f, 2, 82, false);
+        add_ev(l.backing, l.backing_count, kMaxBackingNotes, b + 1.0f, 1, 108, false);
+        add_ev(l.backing, l.backing_count, kMaxBackingNotes, b + 1.5f, 2, 82, false);
+        add_ev(l.backing, l.backing_count, kMaxBackingNotes, b + 2.0f, 0, 110, false);
+        add_ev(l.backing, l.backing_count, kMaxBackingNotes, b + 2.5f, 2, 82, false);
+        add_ev(l.backing, l.backing_count, kMaxBackingNotes, b + 3.0f, 1, 108, false);
+        add_ev(l.backing, l.backing_count, kMaxBackingNotes, b + 3.5f, 2, 86, false);
+    }
+}
+
+void append_json_escaped(char* out, size_t cap, const char* s) {
+    if (!out || !s || cap == 0) return;
+    size_t len = str_len(out);
+    for (size_t i = 0; s[i] && len + 1 < cap; ++i) {
+        char c = s[i];
+        if ((c == '"' || c == '\\') && len + 2 < cap) {
+            out[len++] = '\\';
+        }
+        out[len++] = c;
+    }
+    out[len] = '\0';
+}
+
 } // namespace
 
 bool parse_cartridge_json(const char* json, size_t len, Cartridge& out) {
@@ -487,7 +783,7 @@ bool parse_cartridge_json(const char* json, size_t len, Cartridge& out) {
     str_copy(out.title, sizeof(out.title), "MPC QUEST PACK");
     str_copy(out.author, sizeof(out.author), "Community");
     str_copy(out.license, sizeof(out.license), "CC-BY-4.0");
-    str_copy(out.version, sizeof(out.version), "0.2.0");
+    str_copy(out.version, sizeof(out.version), "0.4.0");
     init_default_pads(out.pads);
 
     JsonReader r(json, len);
@@ -553,17 +849,17 @@ void load_builtin_cartridge(Cartridge& out) {
     str_copy(out.title, sizeof(out.title), "DAY ONE TO PRO");
     str_copy(out.author, sizeof(out.author), "MPC Quest");
     str_copy(out.license, sizeof(out.license), "CC-BY-4.0");
-    str_copy(out.version, sizeof(out.version), "0.2.0");
+    str_copy(out.version, sizeof(out.version), "0.4.0");
     init_default_pads(out.pads);
 
-    // Built-in minimal fallback (3 lessons: Highway, Ear Echo, Layer Builder)
+    // Built-in minimal fallback (5 lessons: Highway, EarEcho, LayerBuilder, ShortcutDojo, KnobLab)
     {
         LessonDef& l = out.lessons[out.lesson_count++];
         str_copy(l.id, sizeof(l.id), "01-first-pulse");
         str_copy(l.title, sizeof(l.title), "FIRST PULSE");
         str_copy(l.subtitle, sizeof(l.subtitle), "Kick (P1) on 1 & 3, Snare (P2) on 2 & 4");
-        str_copy(l.tip, sizeof(l.tip), "Bottom row: P1 Kick (left), P2 Snare (right). Feel the Rhodes!");
-        l.tier = 1; l.bpm = 80.0f; l.bars = 4; l.count_in_beats = 4;
+        str_copy(l.tip, sizeof(l.tip), "Bottom row: P1 Kick, P2 Snare. Feel the Rhodes!");
+        l.tier = 1; l.mode = LessonMode::BeatHighway; l.bpm = 80.0f; l.bars = 4; l.count_in_beats = 4;
         for (int bar = 0; bar < 4; ++bar) {
             float b = static_cast<float>(bar * 4);
             add_ev(l.notes, l.note_count, kMaxNotes, b + 0.0f, 0, 118, true);
@@ -580,19 +876,16 @@ void load_builtin_cartridge(Cartridge& out) {
         str_copy(l.title, sizeof(l.title), "EAR ECHO MEMORY");
         str_copy(l.subtitle, sizeof(l.subtitle), "Listen for 2 bars, reproduce from ear!");
         str_copy(l.tip, sizeof(l.tip), "No scrolling lanes: listen to the call and play it back!");
-        l.tier = 2; l.mode = LessonMode::EarEcho; l.bpm = 86.0f; l.bars = 8; l.count_in_beats = 4;
-        for (int round = 0; round < 2; ++round) {
-            float base = static_cast<float>(round * 16);
-            add_ev(l.notes, l.note_count, kMaxNotes, base + 0.0f, 0, 118, true);
-            add_ev(l.notes, l.note_count, kMaxNotes, base + 1.0f, 1, 114, false);
-            add_ev(l.notes, l.note_count, kMaxNotes, base + 2.5f, 0, 112, false);
-            add_ev(l.notes, l.note_count, kMaxNotes, base + 3.0f, 1, 114, false);
-            add_ev(l.notes, l.note_count, kMaxNotes, base + 4.0f, 0, 118, true);
-            add_ev(l.notes, l.note_count, kMaxNotes, base + 5.0f, 1, 114, false);
-            add_ev(l.notes, l.note_count, kMaxNotes, base + 6.0f, 0, 110, false);
-            add_ev(l.notes, l.note_count, kMaxNotes, base + 7.0f, 1, 116, false);
-        }
-        add_lofi_backing(l, 8);
+        l.tier = 1; l.mode = LessonMode::EarEcho; l.bpm = 84.0f; l.bars = 2; l.count_in_beats = 4;
+        add_ev(l.notes, l.note_count, kMaxNotes, 0.0f, 0, 118, true);
+        add_ev(l.notes, l.note_count, kMaxNotes, 1.0f, 1, 114, false);
+        add_ev(l.notes, l.note_count, kMaxNotes, 2.5f, 0, 112, false);
+        add_ev(l.notes, l.note_count, kMaxNotes, 3.0f, 1, 114, false);
+        add_ev(l.notes, l.note_count, kMaxNotes, 4.0f, 0, 118, true);
+        add_ev(l.notes, l.note_count, kMaxNotes, 5.0f, 1, 114, false);
+        add_ev(l.notes, l.note_count, kMaxNotes, 6.0f, 0, 110, false);
+        add_ev(l.notes, l.note_count, kMaxNotes, 7.0f, 1, 116, false);
+        add_lofi_backing(l, 2);
         finalize_lesson(l);
     }
     {
@@ -600,9 +893,101 @@ void load_builtin_cartridge(Cartridge& out) {
         str_copy(l.id, sizeof(l.id), "03-final-builder");
         str_copy(l.title, sizeof(l.title), "BUILD YOUR BEAT");
         str_copy(l.subtitle, sizeof(l.subtitle), "Record Kick -> Snare -> Hats -> Chords");
-        str_copy(l.tip, sizeof(l.tip), "Tap pads to record into the 2-bar loop. B2=Erase, B3=Next Layer!");
-        l.tier = 4; l.mode = LessonMode::LayerBuilder; l.bpm = 92.0f; l.bars = 2; l.count_in_beats = 4;
-        add_lofi_backing(l, 2);
+        str_copy(l.tip, sizeof(l.tip), "Tap lit pads to build each layer! ERASE/B2=Undo, B3=Next!");
+        l.tier = 2; l.mode = LessonMode::LayerBuilder; l.bpm = 90.0f; l.bars = 2; l.count_in_beats = 4;
+        add_ev(l.notes, l.note_count, kMaxNotes, 0.0f, 0, 118, true);
+        add_ev(l.notes, l.note_count, kMaxNotes, 2.5f, 0, 114, false);
+        add_ev(l.notes, l.note_count, kMaxNotes, 4.0f, 0, 118, true);
+        add_ev(l.notes, l.note_count, kMaxNotes, 6.5f, 0, 114, false);
+        add_ev(l.notes, l.note_count, kMaxNotes, 1.0f, 1, 116, false);
+        add_ev(l.notes, l.note_count, kMaxNotes, 3.0f, 1, 116, false);
+        add_ev(l.notes, l.note_count, kMaxNotes, 5.0f, 1, 116, false);
+        add_ev(l.notes, l.note_count, kMaxNotes, 7.0f, 1, 116, false);
+        for (int b = 0; b < 8; ++b) {
+            add_ev(l.notes, l.note_count, kMaxNotes, static_cast<float>(b) + 0.5f, 2, 90, false);
+        }
+        add_ev(l.notes, l.note_count, kMaxNotes, 0.0f, 12, 100, true);
+        add_ev(l.notes, l.note_count, kMaxNotes, 4.0f, 13, 100, true);
+        add_bass_backing(l, 2);
+        finalize_lesson(l);
+    }
+    {
+        LessonDef& l = out.lessons[out.lesson_count++];
+        str_copy(l.id, sizeof(l.id), "04-shortcut-dojo");
+        str_copy(l.title, sizeof(l.title), "MPC SHORTCUT DOJO");
+        str_copy(l.subtitle, sizeof(l.subtitle), "Master hardware muscle memory in 3 stages");
+        str_copy(l.tip, sizeof(l.tip), "Read the musical cue, hit the exact MPC combo! B2=Hint/Skip");
+        l.tier = 1; l.mode = LessonMode::ShortcutDojo; l.bpm = 90.0f; l.bars = 4; l.count_in_beats = 0;
+        l.sub_offset = out.dojo_pool_count;
+        l.sub_count = 0;
+
+        auto push_dojo = [&](const char* scen, const char* feat, const char* hint,
+                             Button btn, int8_t pad, bool shift, float tl, uint8_t pfx) {
+            if (out.dojo_pool_count >= kMaxDojoPool) return;
+            ShortcutStep& st = out.dojo_pool[out.dojo_pool_count++];
+            mem_zero(&st, sizeof(st));
+            str_copy(st.scenario, sizeof(st.scenario), scen);
+            str_copy(st.feature, sizeof(st.feature), feat);
+            str_copy(st.hint, sizeof(st.hint), hint);
+            st.btn = btn;
+            st.pad = pad;
+            st.needs_shift = shift;
+            st.time_limit_s = tl;
+            st.payoff_fx = pfx;
+            l.sub_count++;
+        };
+
+        push_dojo("SOFT HITS NEED MAX PUNCH -> LOCK IT!", "FULL LEVEL", "SHIFT + P1", Button::Count, 0, true, 0.0f, 0);
+        push_dojo("FAST HI-HAT ROLL -> HOLD REPEAT!", "NOTE REPEAT", "NOTE REPEAT", Button::NoteRepeat, -1, false, 0.0f, 3);
+        push_dojo("SWITCH STANDARD / MIRRORED KIT!", "PAD BANK", "PAD BANK", Button::PadBank, -1, false, 7.0f, 4);
+        push_dojo("REMOVE LAST STRAY STEP!", "ERASE HIT", "ERASE", Button::Erase, -1, false, 4.5f, 2);
+
+        add_groove_backing(l, 4);
+        finalize_lesson(l);
+    }
+    {
+        LessonDef& l = out.lessons[out.lesson_count++];
+        str_copy(l.id, sizeof(l.id), "05-knob-lab");
+        str_copy(l.title, sizeof(l.title), "KNOB & FILTER LAB");
+        str_copy(l.subtitle, sizeof(l.subtitle), "Dial LPF, HPF & Resonance by ear");
+        str_copy(l.tip, sizeof(l.tip), "Twist the active Q-Link knob until it locks! B2=Peek Target");
+        l.tier = 1; l.mode = LessonMode::KnobLab; l.bpm = 92.0f; l.bars = 2; l.count_in_beats = 0;
+        l.sub_offset = out.knob_pool_count;
+        l.sub_count = 0;
+
+        auto push_knob = [&](const char* lbl, const char* cue, Knob k, KnobFxParam fx, float tgt,
+                             Knob k2, KnobFxParam fx2, float tgt2) {
+            if (out.knob_pool_count >= kMaxKnobPool) return;
+            KnobTarget& kt = out.knob_pool[out.knob_pool_count++];
+            mem_zero(&kt, sizeof(kt));
+            str_copy(kt.label, sizeof(kt.label), lbl);
+            str_copy(kt.cue, sizeof(kt.cue), cue);
+            kt.knob = k;
+            kt.fx = fx;
+            kt.target = tgt;
+            kt.tolerance = 0.09f;
+            kt.hold_s = 0.55f;
+            kt.knob2 = k2;
+            kt.fx2 = fx2;
+            kt.target2 = tgt2;
+            kt.init_lpf = 1.0f;
+            kt.init_reso = 0.14f;
+            kt.init_hpf = 0.0f;
+            kt.init_pan = 0.5f;
+            kt.init_gate_rate = 0.5f;
+            kt.init_gate_depth = 0.0f;
+            kt.needs_headphones = false;
+            l.sub_count++;
+        };
+
+        push_knob("UNDERWATER INTRO", "HIGHS VANISH, KICK STAYS WARM", Knob::K3, KnobFxParam::LowPass, 0.28f,
+                  Knob::Count, KnobFxParam::Resonance, 0.14f);
+        push_knob("HIGH-PASS BUILD", "THIN OUT BASS BEFORE THE DROP", Knob::K1, KnobFxParam::HighPass, 0.65f,
+                  Knob::Count, KnobFxParam::Resonance, 0.14f);
+        push_knob("ACID FILTER SWEEP", "LOW CUT + RESONANT BITE!", Knob::K3, KnobFxParam::LowPass, 0.36f,
+                  Knob::K2, KnobFxParam::Resonance, 0.72f);
+
+        add_groove_backing(l, 2);
         finalize_lesson(l);
     }
 }
@@ -628,9 +1013,16 @@ Rank str_to_rank(const char* s) {
 
 bool parse_save_json(const char* json, size_t len, SaveData& out) {
     mem_zero(&out, sizeof(out));
+    out.builder_strict = 1; // Keep Strict ON by default for {} or legacy saves
     if (!json || len == 0) return false;
     JsonReader r(json, len);
     if (!r.consume('{')) return false;
+
+    bool has_arr = false;
+    int parsed_arr_count = 0;
+    bool has_lesson_count = false;
+    int json_lesson_count = 0;
+
     if (!r.consume('}')) {
         while (true) {
             char key[32];
@@ -653,7 +1045,17 @@ bool parse_save_json(const char* json, size_t len, SaveData& out) {
                 double n = 1;
                 if (!r.parse_number(n)) return false;
                 out.builder_strict = (static_cast<int>(n) != 0) ? 1 : 0;
+            } else if (str_eq(key, "knob_blind")) {
+                double n = 0;
+                if (!r.parse_number(n)) return false;
+                out.knob_blind = (static_cast<int>(n) != 0) ? 1 : 0;
+            } else if (str_eq(key, "lesson_count")) {
+                double n = 0;
+                if (!r.parse_number(n)) return false;
+                json_lesson_count = static_cast<int>(n);
+                has_lesson_count = true;
             } else if (str_eq(key, "lessons")) {
+                has_arr = true;
                 if (!r.consume('[')) return false;
                 int idx = 0;
                 if (!r.consume(']')) {
@@ -666,7 +1068,9 @@ bool parse_save_json(const char* json, size_t len, SaveData& out) {
                                 char lk[24];
                                 if (!r.parse_string(lk, sizeof(lk))) return false;
                                 if (!r.consume(':')) return false;
-                                if (str_eq(lk, "score")) {
+                                if (str_eq(lk, "id")) {
+                                    if (!r.parse_string(lp.id, sizeof(lp.id))) return false;
+                                } else if (str_eq(lk, "score")) {
                                     double n = 0; if (!r.parse_number(n)) return false;
                                     lp.best_score = static_cast<uint32_t>(n);
                                 } else if (str_eq(lk, "acc")) {
@@ -691,6 +1095,7 @@ bool parse_save_json(const char* json, size_t len, SaveData& out) {
                         if (!r.consume(',')) return false;
                     }
                 }
+                parsed_arr_count = clampi(idx, 0, kMaxLessons);
             } else {
                 if (!r.skip_value()) return false;
             }
@@ -699,12 +1104,35 @@ bool parse_save_json(const char* json, size_t len, SaveData& out) {
             if (!r.consume(',')) return false;
         }
     }
+
+    if (has_arr) {
+        int cnt = parsed_arr_count;
+        if (has_lesson_count && json_lesson_count >= 0 && json_lesson_count < cnt) {
+            cnt = json_lesson_count;
+        }
+        out.lesson_count = static_cast<uint8_t>(cnt);
+    } else if (has_lesson_count) {
+        out.lesson_count = static_cast<uint8_t>(clampi(json_lesson_count, 0, kMaxLessons));
+    }
     return true;
 }
 
 size_t serialize_save_json(const SaveData& save, char* out, size_t cap) {
     if (!out || cap == 0) return 0;
     out[0] = '\0';
+
+    int cnt = clampi(static_cast<int>(save.lesson_count), 0, kMaxLessons);
+    if (cnt == 0) {
+        for (int i = kMaxLessons - 1; i >= 0; --i) {
+            if (save.lessons[i].id[0] != '\0' || save.lessons[i].best_score > 0 ||
+                save.lessons[i].best_accuracy > 0 || save.lessons[i].best_rank != Rank::None ||
+                save.lessons[i].clears > 0) {
+                cnt = i + 1;
+                break;
+            }
+        }
+    }
+
     str_append(out, cap, "{\"total_hits\":");
     str_append_uint(out, cap, save.total_hits);
     str_append(out, cap, ",\"best_combo\":");
@@ -713,10 +1141,16 @@ size_t serialize_save_json(const SaveData& save, char* out, size_t cap) {
     str_append_uint(out, cap, save.layout);
     str_append(out, cap, ",\"builder_strict\":");
     str_append_uint(out, cap, save.builder_strict);
+    str_append(out, cap, ",\"knob_blind\":");
+    str_append_uint(out, cap, save.knob_blind);
+    str_append(out, cap, ",\"lesson_count\":");
+    str_append_uint(out, cap, static_cast<uint32_t>(cnt));
     str_append(out, cap, ",\"lessons\":[");
-    for (int i = 0; i < kMaxLessons; ++i) {
+    for (int i = 0; i < cnt; ++i) {
         if (i > 0) str_append(out, cap, ",");
-        str_append(out, cap, "{\"score\":");
+        str_append(out, cap, "{\"id\":\"");
+        append_json_escaped(out, cap, save.lessons[i].id);
+        str_append(out, cap, "\",\"score\":");
         str_append_uint(out, cap, save.lessons[i].best_score);
         str_append(out, cap, ",\"acc\":");
         str_append_uint(out, cap, save.lessons[i].best_accuracy);

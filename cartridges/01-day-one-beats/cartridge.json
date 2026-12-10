@@ -3,7 +3,7 @@
   "title": "DAY ONE TO PRO",
   "author": "MPC Quest",
   "license": "CC-BY-4.0",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "kit": [
     {
       "pad": 0,
@@ -36,7 +36,7 @@
       "pad": 3,
       "name": "OP HAT",
       "sample": "kits/hat_open.wav",
-      "gain": 0.88,
+      "gain": 0.65,
       "pan": 0.22,
       "choke_group": 1,
       "synth_fallback": "open_hat"
@@ -1547,6 +1547,11 @@
         },
         {
           "beat": 6.0,
+          "pad": 0,
+          "vel": 104
+        },
+        {
+          "beat": 6.0,
           "pad": 2,
           "vel": 90
         },
@@ -1564,11 +1569,6 @@
           "beat": 7.5,
           "pad": 3,
           "vel": 96
-        },
-        {
-          "beat": 6.0,
-          "pad": 0,
-          "vel": 104
         },
         {
           "beat": 8.0,
@@ -1642,6 +1642,11 @@
         },
         {
           "beat": 14.0,
+          "pad": 0,
+          "vel": 104
+        },
+        {
+          "beat": 14.0,
           "pad": 2,
           "vel": 90
         },
@@ -1659,11 +1664,6 @@
           "beat": 15.5,
           "pad": 3,
           "vel": 96
-        },
-        {
-          "beat": 14.0,
-          "pad": 0,
-          "vel": 104
         }
       ],
       "backing": [
@@ -2276,9 +2276,19 @@
           "vel": 114
         },
         {
+          "beat": 6.5,
+          "pad": 2,
+          "vel": 88
+        },
+        {
           "beat": 7.0,
           "pad": 1,
           "vel": 118
+        },
+        {
+          "beat": 7.5,
+          "pad": 2,
+          "vel": 90
         }
       ],
       "backing": [
@@ -2452,7 +2462,7 @@
     {
       "id": "bld-01-drum-first",
       "title": "BUILD: BOOM BAP BEAT",
-      "subtitle": "Drum-First: Kick -> Snare -> Hats -> Chords",
+      "subtitle": "Drums first: Kick, Snare, Hats, Chords",
       "tip": "Choose STRICT (recipe) or FREE on Intro! Finale = Live Mute Jam!",
       "tier": 2,
       "mode": "layer_builder",
@@ -2467,44 +2477,19 @@
           "vel": 118
         },
         {
-          "beat": 2.5,
-          "pad": 0,
-          "vel": 114
+          "beat": 0.0,
+          "pad": 2,
+          "vel": 90
         },
         {
-          "beat": 4.0,
-          "pad": 0,
-          "vel": 118
-        },
-        {
-          "beat": 6.5,
-          "pad": 0,
-          "vel": 114
+          "beat": 0.0,
+          "pad": 12,
+          "vel": 100
         },
         {
           "beat": 1.0,
           "pad": 1,
           "vel": 116
-        },
-        {
-          "beat": 3.0,
-          "pad": 1,
-          "vel": 116
-        },
-        {
-          "beat": 5.0,
-          "pad": 1,
-          "vel": 116
-        },
-        {
-          "beat": 7.0,
-          "pad": 1,
-          "vel": 116
-        },
-        {
-          "beat": 0.0,
-          "pad": 2,
-          "vel": 90
         },
         {
           "beat": 1.0,
@@ -2517,14 +2502,39 @@
           "vel": 90
         },
         {
+          "beat": 2.5,
+          "pad": 0,
+          "vel": 114
+        },
+        {
+          "beat": 3.0,
+          "pad": 1,
+          "vel": 116
+        },
+        {
           "beat": 3.0,
           "pad": 2,
           "vel": 90
         },
         {
           "beat": 4.0,
+          "pad": 0,
+          "vel": 118
+        },
+        {
+          "beat": 4.0,
           "pad": 2,
           "vel": 90
+        },
+        {
+          "beat": 4.0,
+          "pad": 13,
+          "vel": 100
+        },
+        {
+          "beat": 5.0,
+          "pad": 1,
+          "vel": 116
         },
         {
           "beat": 5.0,
@@ -2537,19 +2547,19 @@
           "vel": 90
         },
         {
-          "beat": 7.5,
-          "pad": 3,
-          "vel": 96
+          "beat": 6.5,
+          "pad": 0,
+          "vel": 114
         },
         {
-          "beat": 0.0,
-          "pad": 12,
-          "vel": 100
+          "beat": 7.0,
+          "pad": 1,
+          "vel": 116
         },
         {
-          "beat": 4.0,
-          "pad": 13,
-          "vel": 100
+          "beat": 7.0,
+          "pad": 2,
+          "vel": 90
         }
       ],
       "backing": [
@@ -2578,7 +2588,7 @@
     {
       "id": "bld-02-sample-first",
       "title": "BUILD: MPC CHORD FLIP",
-      "subtitle": "Sample-First: Chords -> Snare -> Kick -> Hats",
+      "subtitle": "Sample first: Chords, Snare, Kick, Hats",
       "tip": "Classic MPC workflow: record your Rhodes chop first, then drums!",
       "tier": 3,
       "mode": "layer_builder",
@@ -2589,68 +2599,23 @@
       "notes": [
         {
           "beat": 0.0,
-          "pad": 12,
-          "vel": 104
-        },
-        {
-          "beat": 2.5,
-          "pad": 14,
-          "vel": 98
-        },
-        {
-          "beat": 4.0,
-          "pad": 13,
-          "vel": 104
-        },
-        {
-          "beat": 6.5,
-          "pad": 15,
-          "vel": 98
-        },
-        {
-          "beat": 1.0,
-          "pad": 1,
-          "vel": 116
-        },
-        {
-          "beat": 3.0,
-          "pad": 1,
-          "vel": 116
-        },
-        {
-          "beat": 5.0,
-          "pad": 1,
-          "vel": 116
-        },
-        {
-          "beat": 7.0,
-          "pad": 1,
-          "vel": 116
+          "pad": 0,
+          "vel": 118
         },
         {
           "beat": 0.0,
-          "pad": 0,
-          "vel": 118
-        },
-        {
-          "beat": 2.5,
-          "pad": 0,
-          "vel": 114
-        },
-        {
-          "beat": 4.0,
-          "pad": 0,
-          "vel": 118
-        },
-        {
-          "beat": 6.5,
-          "pad": 0,
-          "vel": 114
+          "pad": 12,
+          "vel": 104
         },
         {
           "beat": 0.5,
           "pad": 2,
           "vel": 88
+        },
+        {
+          "beat": 1.0,
+          "pad": 1,
+          "vel": 116
         },
         {
           "beat": 1.5,
@@ -2659,8 +2624,23 @@
         },
         {
           "beat": 2.5,
+          "pad": 0,
+          "vel": 114
+        },
+        {
+          "beat": 2.5,
           "pad": 2,
           "vel": 88
+        },
+        {
+          "beat": 2.5,
+          "pad": 14,
+          "vel": 98
+        },
+        {
+          "beat": 3.0,
+          "pad": 1,
+          "vel": 116
         },
         {
           "beat": 3.5,
@@ -2668,9 +2648,24 @@
           "vel": 88
         },
         {
+          "beat": 4.0,
+          "pad": 0,
+          "vel": 118
+        },
+        {
+          "beat": 4.0,
+          "pad": 13,
+          "vel": 104
+        },
+        {
           "beat": 4.5,
           "pad": 2,
           "vel": 88
+        },
+        {
+          "beat": 5.0,
+          "pad": 1,
+          "vel": 116
         },
         {
           "beat": 5.5,
@@ -2679,13 +2674,28 @@
         },
         {
           "beat": 6.5,
+          "pad": 0,
+          "vel": 114
+        },
+        {
+          "beat": 6.5,
           "pad": 2,
           "vel": 88
         },
         {
+          "beat": 6.5,
+          "pad": 15,
+          "vel": 98
+        },
+        {
+          "beat": 7.0,
+          "pad": 1,
+          "vel": 116
+        },
+        {
           "beat": 7.5,
-          "pad": 3,
-          "vel": 94
+          "pad": 2,
+          "vel": 88
         }
       ],
       "backing": [
@@ -2709,6 +2719,712 @@
           "slot": 17,
           "vel": 84
         }
+      ]
+    },
+    {
+      "id": "dojo-01-essentials",
+      "title": "DOJO 1: ESSENTIALS",
+      "subtitle": "Browse, Trim, Erase & Project shortcuts",
+      "tip": "3 stages: Studio -> Reflex -> Blitz! Hold SHIFT before P13 or P16.",
+      "tier": 1,
+      "mode": "shortcut_dojo",
+      "bpm": 90,
+      "bars": 2,
+      "count_in_beats": 0,
+      "shortcuts": [
+        {
+          "scenario": "NEED A NEW SOUND -> OPEN BROWSER",
+          "feature": "SAMPLE SELECT",
+          "hint": "SAMPLE SELECT",
+          "button": "sample_select",
+          "shift": false,
+          "time": 0.0,
+          "payoff": 8
+        },
+        {
+          "scenario": "DEAD AIR ON SAMPLE -> TRIM START!",
+          "feature": "TRIM SAMPLE",
+          "hint": "SHIFT + P13",
+          "button": "pad",
+          "pad": 12,
+          "shift": true,
+          "time": 0.0,
+          "payoff": 1
+        },
+        {
+          "scenario": "MISSED A PAD HIT -> ERASE IT NOW!",
+          "feature": "ERASE NOTE",
+          "hint": "ERASE",
+          "button": "erase",
+          "shift": false,
+          "time": 7.0,
+          "payoff": 2
+        },
+        {
+          "scenario": "BEAT READY -> SAVE / OPEN PROJECT!",
+          "feature": "PROJECT MENU",
+          "hint": "SHIFT + P16",
+          "button": "pad",
+          "pad": 15,
+          "shift": true,
+          "time": 7.0,
+          "payoff": 9
+        }
+      ],
+      "backing": [
+        {"beat": 0.0, "slot": 0, "vel": 116},
+        {"beat": 0.0, "slot": 2, "vel": 84},
+        {"beat": 0.0, "slot": 12, "vel": 86},
+        {"beat": 0.0, "slot": 16, "vel": 94},
+        {"beat": 0.5, "slot": 2, "vel": 72},
+        {"beat": 1.0, "slot": 1, "vel": 110},
+        {"beat": 1.0, "slot": 2, "vel": 84},
+        {"beat": 1.5, "slot": 2, "vel": 72},
+        {"beat": 2.0, "slot": 2, "vel": 84},
+        {"beat": 2.5, "slot": 0, "vel": 110},
+        {"beat": 2.5, "slot": 2, "vel": 74},
+        {"beat": 2.5, "slot": 12, "vel": 70},
+        {"beat": 2.5, "slot": 16, "vel": 82},
+        {"beat": 3.0, "slot": 1, "vel": 110},
+        {"beat": 3.0, "slot": 2, "vel": 84},
+        {"beat": 3.5, "slot": 2, "vel": 76},
+        {"beat": 4.0, "slot": 0, "vel": 116},
+        {"beat": 4.0, "slot": 2, "vel": 84},
+        {"beat": 4.0, "slot": 13, "vel": 86},
+        {"beat": 4.0, "slot": 17, "vel": 94},
+        {"beat": 4.5, "slot": 2, "vel": 72},
+        {"beat": 5.0, "slot": 1, "vel": 110},
+        {"beat": 5.0, "slot": 2, "vel": 84},
+        {"beat": 5.5, "slot": 2, "vel": 72},
+        {"beat": 6.0, "slot": 0, "vel": 102},
+        {"beat": 6.0, "slot": 2, "vel": 84},
+        {"beat": 6.5, "slot": 0, "vel": 110},
+        {"beat": 6.5, "slot": 2, "vel": 74},
+        {"beat": 6.5, "slot": 13, "vel": 70},
+        {"beat": 6.5, "slot": 17, "vel": 82},
+        {"beat": 7.0, "slot": 1, "vel": 112},
+        {"beat": 7.0, "slot": 2, "vel": 84},
+        {"beat": 7.5, "slot": 2, "vel": 78}
+      ]
+    },
+    {
+      "id": "dojo-02-pocket-chops",
+      "title": "DOJO 2: POCKET & CHOPS",
+      "subtitle": "Full Lvl, Note Repeat, Chop & Quantize",
+      "tip": "Beatmaker speed: SHIFT+P1 Full Level, Repeat, Chop & SHIFT+P14.",
+      "tier": 2,
+      "mode": "shortcut_dojo",
+      "bpm": 94,
+      "bars": 2,
+      "count_in_beats": 0,
+      "shortcuts": [
+        {
+          "scenario": "SOFT HIT -> LOCK 127 FULL VELOCITY",
+          "feature": "FULL LEVEL",
+          "hint": "SHIFT + P1",
+          "button": "pad",
+          "pad": 0,
+          "shift": true,
+          "time": 0.0,
+          "payoff": 0
+        },
+        {
+          "scenario": "FAST TRAP HATS -> HOLD NOTE REPEAT",
+          "feature": "NOTE REPEAT",
+          "hint": "NOTE REPEAT",
+          "button": "note_repeat",
+          "shift": false,
+          "time": 7.0,
+          "payoff": 3
+        },
+        {
+          "scenario": "LONG RHODES LOOP -> SLICE TO PADS!",
+          "feature": "SAMPLE CHOP",
+          "hint": "CHOP",
+          "button": "chop",
+          "shift": false,
+          "time": 7.0,
+          "payoff": 4
+        },
+        {
+          "scenario": "DRUMS OFF-GRID -> QUANTIZE TIMING!",
+          "feature": "TIME CORRECT",
+          "hint": "SHIFT + P14",
+          "button": "pad",
+          "pad": 13,
+          "shift": true,
+          "time": 4.5,
+          "payoff": 10
+        }
+      ],
+      "backing": [
+        {"beat": 0.0, "slot": 0, "vel": 118},
+        {"beat": 0.0, "slot": 2, "vel": 82},
+        {"beat": 0.0, "slot": 12, "vel": 88},
+        {"beat": 0.0, "slot": 16, "vel": 96},
+        {"beat": 0.5, "slot": 2, "vel": 72},
+        {"beat": 1.0, "slot": 1, "vel": 112},
+        {"beat": 1.0, "slot": 2, "vel": 82},
+        {"beat": 1.5, "slot": 2, "vel": 72},
+        {"beat": 2.0, "slot": 2, "vel": 82},
+        {"beat": 2.5, "slot": 0, "vel": 110},
+        {"beat": 2.5, "slot": 2, "vel": 74},
+        {"beat": 2.5, "slot": 14, "vel": 82},
+        {"beat": 2.5, "slot": 18, "vel": 88},
+        {"beat": 3.0, "slot": 1, "vel": 112},
+        {"beat": 3.0, "slot": 2, "vel": 82},
+        {"beat": 3.5, "slot": 2, "vel": 76},
+        {"beat": 4.0, "slot": 0, "vel": 118},
+        {"beat": 4.0, "slot": 2, "vel": 82},
+        {"beat": 4.0, "slot": 13, "vel": 88},
+        {"beat": 4.0, "slot": 17, "vel": 96},
+        {"beat": 4.5, "slot": 2, "vel": 72},
+        {"beat": 5.0, "slot": 1, "vel": 112},
+        {"beat": 5.0, "slot": 2, "vel": 82},
+        {"beat": 5.5, "slot": 2, "vel": 72},
+        {"beat": 6.0, "slot": 0, "vel": 102},
+        {"beat": 6.0, "slot": 2, "vel": 82},
+        {"beat": 6.5, "slot": 0, "vel": 112},
+        {"beat": 6.5, "slot": 2, "vel": 74},
+        {"beat": 6.5, "slot": 15, "vel": 82},
+        {"beat": 6.5, "slot": 19, "vel": 88},
+        {"beat": 7.0, "slot": 1, "vel": 112},
+        {"beat": 7.0, "slot": 2, "vel": 82},
+        {"beat": 7.5, "slot": 2, "vel": 78}
+      ]
+    },
+    {
+      "id": "dojo-03-pro-14x",
+      "title": "DOJO 3: PRO WORKFLOW",
+      "subtitle": "16 Levels, Double Seq, Mute & Resample",
+      "tip": "MPC Sample 1.4.0.8 power moves: 16 Levels, Mute, SHIFT+P3 & SHIFT+P11.",
+      "tier": 3,
+      "mode": "shortcut_dojo",
+      "bpm": 98,
+      "bars": 2,
+      "count_in_beats": 0,
+      "shortcuts": [
+        {
+          "scenario": "SPREAD ONE BASS ACROSS 16 PITCHES!",
+          "feature": "16 LEVELS",
+          "hint": "16 LEVELS",
+          "button": "sixteen_levels",
+          "shift": false,
+          "time": 7.0,
+          "payoff": 5
+        },
+        {
+          "scenario": "2-BAR LOOP TOO SHORT -> DOUBLE SEQ",
+          "feature": "DOUBLE SEQUENCE",
+          "hint": "SHIFT + P3",
+          "button": "pad",
+          "pad": 2,
+          "shift": true,
+          "time": 7.0,
+          "payoff": 11
+        },
+        {
+          "scenario": "DROP THE KICK FOR THE BREAKDOWN!",
+          "feature": "PAD / TRACK MUTE",
+          "hint": "MUTE",
+          "button": "mute",
+          "shift": false,
+          "time": 4.5,
+          "payoff": 6
+        },
+        {
+          "scenario": "PRINT FX & CHOPS -> RESAMPLE PAD!",
+          "feature": "RESAMPLE/FLATTEN",
+          "hint": "SHIFT + P11",
+          "button": "pad",
+          "pad": 10,
+          "shift": true,
+          "time": 4.5,
+          "payoff": 12
+        }
+      ],
+      "backing": [
+        {"beat": 0.0, "slot": 0, "vel": 118},
+        {"beat": 0.0, "slot": 2, "vel": 84},
+        {"beat": 0.0, "slot": 12, "vel": 88},
+        {"beat": 0.0, "slot": 16, "vel": 96},
+        {"beat": 0.5, "slot": 2, "vel": 72},
+        {"beat": 1.0, "slot": 1, "vel": 114},
+        {"beat": 1.0, "slot": 2, "vel": 84},
+        {"beat": 1.5, "slot": 2, "vel": 72},
+        {"beat": 1.75, "slot": 9, "vel": 72},
+        {"beat": 2.0, "slot": 2, "vel": 84},
+        {"beat": 2.5, "slot": 0, "vel": 112},
+        {"beat": 2.5, "slot": 2, "vel": 74},
+        {"beat": 2.5, "slot": 14, "vel": 80},
+        {"beat": 2.5, "slot": 18, "vel": 88},
+        {"beat": 3.0, "slot": 1, "vel": 114},
+        {"beat": 3.0, "slot": 2, "vel": 84},
+        {"beat": 3.5, "slot": 2, "vel": 78},
+        {"beat": 4.0, "slot": 0, "vel": 118},
+        {"beat": 4.0, "slot": 2, "vel": 84},
+        {"beat": 4.0, "slot": 13, "vel": 88},
+        {"beat": 4.0, "slot": 17, "vel": 96},
+        {"beat": 4.5, "slot": 2, "vel": 72},
+        {"beat": 5.0, "slot": 1, "vel": 114},
+        {"beat": 5.0, "slot": 2, "vel": 84},
+        {"beat": 5.5, "slot": 2, "vel": 72},
+        {"beat": 5.75, "slot": 9, "vel": 74},
+        {"beat": 6.0, "slot": 0, "vel": 104},
+        {"beat": 6.0, "slot": 2, "vel": 84},
+        {"beat": 6.5, "slot": 0, "vel": 112},
+        {"beat": 6.5, "slot": 2, "vel": 74},
+        {"beat": 6.5, "slot": 15, "vel": 80},
+        {"beat": 6.5, "slot": 19, "vel": 88},
+        {"beat": 7.0, "slot": 1, "vel": 114},
+        {"beat": 7.0, "slot": 2, "vel": 84},
+        {"beat": 7.5, "slot": 2, "vel": 78}
+      ]
+    },
+    {
+      "id": "knob-01-underwater",
+      "title": "LAB 1: UNDERWATER LPF",
+      "subtitle": "Sweep Low-Pass Filter closed & open",
+      "tip": "Use K1 to muffle highs like underwater, then sweep open for the drop!",
+      "tier": 1,
+      "mode": "knob_lab",
+      "bpm": 90,
+      "bars": 2,
+      "count_in_beats": 0,
+      "targets": [
+        {
+          "label": "UNDERWATER INTRO",
+          "cue": "HIGHS VANISH, KICK STAYS WARM",
+          "knob": "k1",
+          "fx": "lpf",
+          "target": 0.26,
+          "tol": 0.09,
+          "hold": 0.55,
+          "init_lpf": 1.0,
+          "init_reso": 0.14,
+          "init_hpf": 0.0,
+          "init_pan": 0.5,
+          "init_gate_rate": 0.5,
+          "init_gate_depth": 0.0,
+          "headphones": false
+        },
+        {
+          "label": "SWEEP BACK OPEN",
+          "cue": "OPEN K1 BRIGHT FOR THE CHORUS",
+          "knob": "k1",
+          "fx": "lpf",
+          "target": 0.94,
+          "tol": 0.09,
+          "hold": 0.55,
+          "init_lpf": 0.26,
+          "init_reso": 0.14,
+          "init_hpf": 0.0,
+          "init_pan": 0.5,
+          "init_gate_rate": 0.5,
+          "init_gate_depth": 0.0,
+          "headphones": false
+        }
+      ],
+      "backing": [
+        {"beat": 0.0, "slot": 0, "vel": 116},
+        {"beat": 0.0, "slot": 2, "vel": 90},
+        {"beat": 0.0, "slot": 12, "vel": 88},
+        {"beat": 0.0, "slot": 16, "vel": 96},
+        {"beat": 0.5, "slot": 2, "vel": 78},
+        {"beat": 1.0, "slot": 1, "vel": 112},
+        {"beat": 1.0, "slot": 2, "vel": 88},
+        {"beat": 1.5, "slot": 2, "vel": 78},
+        {"beat": 2.0, "slot": 2, "vel": 88},
+        {"beat": 2.5, "slot": 0, "vel": 110},
+        {"beat": 2.5, "slot": 2, "vel": 80},
+        {"beat": 2.5, "slot": 12, "vel": 72},
+        {"beat": 2.5, "slot": 16, "vel": 84},
+        {"beat": 3.0, "slot": 1, "vel": 112},
+        {"beat": 3.0, "slot": 2, "vel": 88},
+        {"beat": 3.5, "slot": 2, "vel": 84},
+        {"beat": 4.0, "slot": 0, "vel": 116},
+        {"beat": 4.0, "slot": 2, "vel": 90},
+        {"beat": 4.0, "slot": 13, "vel": 88},
+        {"beat": 4.0, "slot": 17, "vel": 96},
+        {"beat": 4.5, "slot": 2, "vel": 78},
+        {"beat": 5.0, "slot": 1, "vel": 112},
+        {"beat": 5.0, "slot": 2, "vel": 88},
+        {"beat": 5.5, "slot": 2, "vel": 78},
+        {"beat": 6.0, "slot": 0, "vel": 104},
+        {"beat": 6.0, "slot": 2, "vel": 88},
+        {"beat": 6.5, "slot": 0, "vel": 112},
+        {"beat": 6.5, "slot": 2, "vel": 80},
+        {"beat": 6.5, "slot": 13, "vel": 72},
+        {"beat": 6.5, "slot": 17, "vel": 84},
+        {"beat": 7.0, "slot": 1, "vel": 112},
+        {"beat": 7.0, "slot": 2, "vel": 88},
+        {"beat": 7.5, "slot": 2, "vel": 86}
+      ]
+    },
+    {
+      "id": "knob-02-acid-reso",
+      "title": "LAB 2: ACID RESONANCE",
+      "subtitle": "Dial K1 Cutoff + K2 Resonance peak",
+      "tip": "Resonance boosts the filter edge for classic 303 squelch! Try B2 A/B.",
+      "tier": 1,
+      "mode": "knob_lab",
+      "bpm": 112,
+      "bars": 2,
+      "count_in_beats": 0,
+      "targets": [
+        {
+          "label": "ACID SQUELCH",
+          "cue": "MID CUTOFF + SHARP RESO PEAK",
+          "knob": "k1",
+          "fx": "lpf",
+          "target": 0.42,
+          "tol": 0.09,
+          "hold": 0.55,
+          "knob2": "k2",
+          "fx2": "reso",
+          "target2": 0.74,
+          "init_lpf": 1.0,
+          "init_reso": 0.14,
+          "init_hpf": 0.0,
+          "init_pan": 0.5,
+          "init_gate_rate": 0.5,
+          "init_gate_depth": 0.0,
+          "headphones": false
+        }
+      ],
+      "backing": [
+        {"beat": 0.0, "slot": 0, "vel": 118},
+        {"beat": 0.0, "slot": 12, "vel": 88},
+        {"beat": 0.0, "slot": 16, "vel": 100},
+        {"beat": 0.5, "slot": 2, "vel": 88},
+        {"beat": 1.0, "slot": 0, "vel": 112},
+        {"beat": 1.0, "slot": 5, "vel": 108},
+        {"beat": 1.5, "slot": 2, "vel": 88},
+        {"beat": 1.5, "slot": 16, "vel": 88},
+        {"beat": 2.0, "slot": 0, "vel": 114},
+        {"beat": 2.0, "slot": 12, "vel": 82},
+        {"beat": 2.5, "slot": 2, "vel": 88},
+        {"beat": 3.0, "slot": 0, "vel": 112},
+        {"beat": 3.0, "slot": 5, "vel": 108},
+        {"beat": 3.0, "slot": 16, "vel": 92},
+        {"beat": 3.5, "slot": 2, "vel": 92},
+        {"beat": 4.0, "slot": 0, "vel": 118},
+        {"beat": 4.0, "slot": 13, "vel": 88},
+        {"beat": 4.0, "slot": 17, "vel": 100},
+        {"beat": 4.5, "slot": 2, "vel": 88},
+        {"beat": 5.0, "slot": 0, "vel": 112},
+        {"beat": 5.0, "slot": 5, "vel": 108},
+        {"beat": 5.5, "slot": 2, "vel": 88},
+        {"beat": 5.5, "slot": 17, "vel": 88},
+        {"beat": 6.0, "slot": 0, "vel": 114},
+        {"beat": 6.0, "slot": 13, "vel": 82},
+        {"beat": 6.5, "slot": 2, "vel": 88},
+        {"beat": 7.0, "slot": 0, "vel": 112},
+        {"beat": 7.0, "slot": 5, "vel": 108},
+        {"beat": 7.0, "slot": 17, "vel": 92},
+        {"beat": 7.5, "slot": 2, "vel": 94}
+      ]
+    },
+    {
+      "id": "knob-03-bass-room",
+      "title": "LAB 3: HPF TENSION",
+      "subtitle": "High-Pass out low end, then drop it",
+      "tip": "Use K1 High-Pass to thin the beat for tension, then slam bass back in!",
+      "tier": 2,
+      "mode": "knob_lab",
+      "bpm": 92,
+      "bars": 2,
+      "count_in_beats": 0,
+      "targets": [
+        {
+          "label": "HIGH-PASS TENSION",
+          "cue": "THIN OUT LOW END BEFORE THE DROP",
+          "knob": "k1",
+          "fx": "hpf",
+          "target": 0.48,
+          "tol": 0.09,
+          "hold": 0.55,
+          "init_lpf": 1.0,
+          "init_reso": 0.14,
+          "init_hpf": 0.0,
+          "init_pan": 0.5,
+          "init_gate_rate": 0.5,
+          "init_gate_depth": 0.0,
+          "headphones": false
+        },
+        {
+          "label": "DROP THE SUB BACK",
+          "cue": "SLAM K1 DOWN FOR HEAVY LOW END",
+          "knob": "k1",
+          "fx": "hpf",
+          "target": 0.04,
+          "tol": 0.09,
+          "hold": 0.55,
+          "init_lpf": 1.0,
+          "init_reso": 0.14,
+          "init_hpf": 0.48,
+          "init_pan": 0.5,
+          "init_gate_rate": 0.5,
+          "init_gate_depth": 0.0,
+          "headphones": false
+        }
+      ],
+      "backing": [
+        {"beat": 0.0, "slot": 0, "vel": 120},
+        {"beat": 0.0, "slot": 2, "vel": 88},
+        {"beat": 0.0, "slot": 12, "vel": 86},
+        {"beat": 0.0, "slot": 16, "vel": 104},
+        {"beat": 0.5, "slot": 2, "vel": 76},
+        {"beat": 1.0, "slot": 1, "vel": 114},
+        {"beat": 1.0, "slot": 2, "vel": 88},
+        {"beat": 1.5, "slot": 2, "vel": 76},
+        {"beat": 2.0, "slot": 2, "vel": 88},
+        {"beat": 2.5, "slot": 0, "vel": 114},
+        {"beat": 2.5, "slot": 2, "vel": 78},
+        {"beat": 2.5, "slot": 14, "vel": 78},
+        {"beat": 2.5, "slot": 18, "vel": 94},
+        {"beat": 3.0, "slot": 1, "vel": 114},
+        {"beat": 3.0, "slot": 2, "vel": 88},
+        {"beat": 3.5, "slot": 2, "vel": 82},
+        {"beat": 4.0, "slot": 0, "vel": 120},
+        {"beat": 4.0, "slot": 2, "vel": 88},
+        {"beat": 4.0, "slot": 13, "vel": 86},
+        {"beat": 4.0, "slot": 17, "vel": 104},
+        {"beat": 4.5, "slot": 2, "vel": 76},
+        {"beat": 5.0, "slot": 1, "vel": 114},
+        {"beat": 5.0, "slot": 2, "vel": 88},
+        {"beat": 5.5, "slot": 2, "vel": 76},
+        {"beat": 6.0, "slot": 0, "vel": 108},
+        {"beat": 6.0, "slot": 2, "vel": 88},
+        {"beat": 6.5, "slot": 0, "vel": 114},
+        {"beat": 6.5, "slot": 2, "vel": 78},
+        {"beat": 6.5, "slot": 15, "vel": 78},
+        {"beat": 6.5, "slot": 19, "vel": 94},
+        {"beat": 7.0, "slot": 1, "vel": 114},
+        {"beat": 7.0, "slot": 2, "vel": 88},
+        {"beat": 7.5, "slot": 2, "vel": 84}
+      ]
+    },
+    {
+      "id": "knob-04-stereo-pan",
+      "title": "LAB 4: STEREO PANNER",
+      "subtitle": "Place the mix Right & Left in stereo",
+      "tip": "Best with headphones! Sweep K1 Right, then pull Left across stereo.",
+      "tier": 2,
+      "mode": "knob_lab",
+      "bpm": 88,
+      "bars": 2,
+      "count_in_beats": 0,
+      "targets": [
+        {
+          "label": "PAN HARD RIGHT",
+          "cue": "SHIFT THE GROOVE TO RIGHT EAR",
+          "knob": "k1",
+          "fx": "pan",
+          "target": 0.82,
+          "tol": 0.09,
+          "hold": 0.55,
+          "init_lpf": 1.0,
+          "init_reso": 0.14,
+          "init_hpf": 0.0,
+          "init_pan": 0.5,
+          "init_gate_rate": 0.5,
+          "init_gate_depth": 0.0,
+          "headphones": true
+        },
+        {
+          "label": "PAN HARD LEFT",
+          "cue": "SWEEP K1 ACROSS TO LEFT EAR",
+          "knob": "k1",
+          "fx": "pan",
+          "target": 0.18,
+          "tol": 0.09,
+          "hold": 0.55,
+          "init_lpf": 1.0,
+          "init_reso": 0.14,
+          "init_hpf": 0.0,
+          "init_pan": 0.82,
+          "init_gate_rate": 0.5,
+          "init_gate_depth": 0.0,
+          "headphones": true
+        }
+      ],
+      "backing": [
+        {"beat": 0.0, "slot": 0, "vel": 116},
+        {"beat": 0.0, "slot": 2, "vel": 88},
+        {"beat": 0.0, "slot": 12, "vel": 88},
+        {"beat": 0.0, "slot": 16, "vel": 96},
+        {"beat": 0.5, "slot": 2, "vel": 76},
+        {"beat": 1.0, "slot": 1, "vel": 112},
+        {"beat": 1.0, "slot": 2, "vel": 88},
+        {"beat": 1.5, "slot": 9, "vel": 80},
+        {"beat": 2.0, "slot": 2, "vel": 88},
+        {"beat": 2.5, "slot": 0, "vel": 110},
+        {"beat": 2.5, "slot": 12, "vel": 76},
+        {"beat": 2.5, "slot": 16, "vel": 84},
+        {"beat": 3.0, "slot": 1, "vel": 112},
+        {"beat": 3.0, "slot": 2, "vel": 88},
+        {"beat": 3.5, "slot": 2, "vel": 82},
+        {"beat": 4.0, "slot": 0, "vel": 116},
+        {"beat": 4.0, "slot": 2, "vel": 88},
+        {"beat": 4.0, "slot": 13, "vel": 88},
+        {"beat": 4.0, "slot": 17, "vel": 96},
+        {"beat": 4.5, "slot": 2, "vel": 76},
+        {"beat": 5.0, "slot": 1, "vel": 112},
+        {"beat": 5.0, "slot": 2, "vel": 88},
+        {"beat": 5.5, "slot": 9, "vel": 80},
+        {"beat": 6.0, "slot": 0, "vel": 106},
+        {"beat": 6.0, "slot": 2, "vel": 88},
+        {"beat": 6.5, "slot": 0, "vel": 112},
+        {"beat": 6.5, "slot": 13, "vel": 76},
+        {"beat": 6.5, "slot": 17, "vel": 84},
+        {"beat": 7.0, "slot": 1, "vel": 114},
+        {"beat": 7.0, "slot": 2, "vel": 88},
+        {"beat": 7.5, "slot": 2, "vel": 84}
+      ]
+    },
+    {
+      "id": "knob-05-gate-chop",
+      "title": "LAB 5: GATE SLICER",
+      "subtitle": "Dial K1 1/16 Rate + K2 Gate Depth",
+      "tip": "Rhythmic Gate chops the beat in tempo! Raise K2 depth & lock 1/16 K1.",
+      "tier": 3,
+      "mode": "knob_lab",
+      "bpm": 94,
+      "bars": 2,
+      "count_in_beats": 0,
+      "targets": [
+        {
+          "label": "RHYTHMIC GATE CHOP",
+          "cue": "1/16 SLICER RATE + DEEP CHOP",
+          "knob": "k1",
+          "fx": "gate_rate",
+          "target": 0.68,
+          "tol": 0.09,
+          "hold": 0.55,
+          "knob2": "k2",
+          "fx2": "gate_depth",
+          "target2": 0.85,
+          "init_lpf": 1.0,
+          "init_reso": 0.14,
+          "init_hpf": 0.0,
+          "init_pan": 0.5,
+          "init_gate_rate": 0.5,
+          "init_gate_depth": 0.35,
+          "headphones": false
+        }
+      ],
+      "backing": [
+        {"beat": 0.0, "slot": 0, "vel": 118},
+        {"beat": 0.0, "slot": 2, "vel": 86},
+        {"beat": 0.0, "slot": 12, "vel": 94},
+        {"beat": 0.0, "slot": 16, "vel": 98},
+        {"beat": 0.5, "slot": 2, "vel": 76},
+        {"beat": 1.0, "slot": 1, "vel": 112},
+        {"beat": 1.0, "slot": 2, "vel": 86},
+        {"beat": 1.5, "slot": 2, "vel": 76},
+        {"beat": 2.0, "slot": 14, "vel": 90},
+        {"beat": 2.0, "slot": 18, "vel": 92},
+        {"beat": 2.5, "slot": 0, "vel": 112},
+        {"beat": 2.5, "slot": 2, "vel": 78},
+        {"beat": 3.0, "slot": 1, "vel": 112},
+        {"beat": 3.0, "slot": 2, "vel": 86},
+        {"beat": 3.5, "slot": 2, "vel": 80},
+        {"beat": 4.0, "slot": 0, "vel": 118},
+        {"beat": 4.0, "slot": 2, "vel": 86},
+        {"beat": 4.0, "slot": 13, "vel": 94},
+        {"beat": 4.0, "slot": 17, "vel": 98},
+        {"beat": 4.5, "slot": 2, "vel": 76},
+        {"beat": 5.0, "slot": 1, "vel": 112},
+        {"beat": 5.0, "slot": 2, "vel": 86},
+        {"beat": 5.5, "slot": 2, "vel": 76},
+        {"beat": 6.0, "slot": 15, "vel": 90},
+        {"beat": 6.0, "slot": 19, "vel": 92},
+        {"beat": 6.5, "slot": 0, "vel": 112},
+        {"beat": 6.5, "slot": 2, "vel": 78},
+        {"beat": 7.0, "slot": 1, "vel": 114},
+        {"beat": 7.0, "slot": 2, "vel": 86},
+        {"beat": 7.5, "slot": 2, "vel": 82}
+      ]
+    },
+    {
+      "id": "knob-06-buildup-drop",
+      "title": "LAB 6: BUILD-UP & DROP",
+      "subtitle": "2-stage HPF+Reso riser -> Gate Drop",
+      "tip": "Pro DJ transition: K1+K2 tension riser, then slam K3 Gate Slicer!",
+      "tier": 4,
+      "mode": "knob_lab",
+      "bpm": 112,
+      "bars": 2,
+      "count_in_beats": 0,
+      "targets": [
+        {
+          "label": "TENSION BUILD-UP",
+          "cue": "SWEEP K1 HPF + K2 RESO RISER",
+          "knob": "k1",
+          "fx": "hpf",
+          "target": 0.55,
+          "tol": 0.09,
+          "hold": 0.55,
+          "knob2": "k2",
+          "fx2": "reso",
+          "target2": 0.62,
+          "init_lpf": 1.0,
+          "init_reso": 0.14,
+          "init_hpf": 0.0,
+          "init_pan": 0.5,
+          "init_gate_rate": 0.5,
+          "init_gate_depth": 0.0,
+          "headphones": false
+        },
+        {
+          "label": "THE GATE DROP!",
+          "cue": "SLAM K3 GATE DEPTH ON THE DROP",
+          "knob": "k3",
+          "fx": "gate_depth",
+          "target": 0.80,
+          "tol": 0.09,
+          "hold": 0.55,
+          "init_lpf": 1.0,
+          "init_reso": 0.14,
+          "init_hpf": 0.0,
+          "init_pan": 0.5,
+          "init_gate_rate": 0.68,
+          "init_gate_depth": 0.0,
+          "headphones": false
+        }
+      ],
+      "backing": [
+        {"beat": 0.0, "slot": 0, "vel": 120},
+        {"beat": 0.0, "slot": 12, "vel": 92},
+        {"beat": 0.0, "slot": 16, "vel": 102},
+        {"beat": 0.5, "slot": 2, "vel": 88},
+        {"beat": 1.0, "slot": 0, "vel": 114},
+        {"beat": 1.0, "slot": 5, "vel": 110},
+        {"beat": 1.5, "slot": 2, "vel": 88},
+        {"beat": 1.5, "slot": 16, "vel": 90},
+        {"beat": 2.0, "slot": 0, "vel": 116},
+        {"beat": 2.0, "slot": 14, "vel": 88},
+        {"beat": 2.5, "slot": 2, "vel": 88},
+        {"beat": 3.0, "slot": 0, "vel": 114},
+        {"beat": 3.0, "slot": 5, "vel": 110},
+        {"beat": 3.0, "slot": 16, "vel": 94},
+        {"beat": 3.5, "slot": 2, "vel": 92},
+        {"beat": 4.0, "slot": 0, "vel": 120},
+        {"beat": 4.0, "slot": 13, "vel": 92},
+        {"beat": 4.0, "slot": 17, "vel": 102},
+        {"beat": 4.5, "slot": 2, "vel": 88},
+        {"beat": 5.0, "slot": 0, "vel": 114},
+        {"beat": 5.0, "slot": 5, "vel": 110},
+        {"beat": 5.5, "slot": 2, "vel": 88},
+        {"beat": 5.5, "slot": 17, "vel": 90},
+        {"beat": 6.0, "slot": 0, "vel": 116},
+        {"beat": 6.0, "slot": 15, "vel": 88},
+        {"beat": 6.5, "slot": 2, "vel": 88},
+        {"beat": 7.0, "slot": 0, "vel": 114},
+        {"beat": 7.0, "slot": 5, "vel": 110},
+        {"beat": 7.0, "slot": 17, "vel": 94},
+        {"beat": 7.5, "slot": 2, "vel": 94}
       ]
     }
   ]
