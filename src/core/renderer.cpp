@@ -412,8 +412,20 @@ const char* hub_title(ChallengeHub h) {
         case ChallengeHub::PostureLab: return "POSTURE LAB";
         case ChallengeHub::ShortcutDojo: return "SHORTCUT DOJO";
         case ChallengeHub::KnobLab: return "KNOB & FX LAB";
+        case ChallengeHub::ChopLab: return "CHOP LAB";
+        case ChallengeHub::ScaleLab: return "16-LEVELS SCALE LAB";
         default: return "MPC QUEST";
     }
+}
+
+void draw_toast_banner(Canvas& c, const Engine& e) {
+    if (e.toast_timer() <= 0.0f) return;
+    uint32_t acc = e.toast_is_error() ? kColRed : kColGreen;
+    c.fill_rect(8, 178, 304, 34, kColPanelHi);
+    c.draw_rect(8, 178, 304, 34, acc);
+    c.fill_rect(8, 178, 3, 34, acc);
+    c.draw_text(17, 183, e.toast_line1(), acc, 1, 48);
+    c.draw_text(17, 197, e.toast_line2(), kColText, 1, 48);
 }
 
 void draw_boot_screen(Canvas& c, const Engine& e) {
@@ -446,7 +458,7 @@ void draw_boot_screen(Canvas& c, const Engine& e) {
     }
 
     // Terminal boot status lines
-    c.draw_text_center(160, 144, "MPC QUEST OS  v0.4.0", kColText, 1);
+    c.draw_text_center(160, 144, "MPC QUEST OS  v0.5.0", kColText, 1);
     if (p < 0.40f) {
         c.draw_text_center(160, 160, "> MOUNTING AC50 DRM + MIDI...", kColDim, 1);
     } else if (p < 0.78f) {
@@ -464,12 +476,28 @@ void draw_boot_screen(Canvas& c, const Engine& e) {
 }
 
 void draw_mode_select(Canvas& c, const Engine& e) {
-    // Top bar (y=0..21)
-    c.fill_rect(0, 0, kScreenW, 22, kColHeader);
-    c.fill_rect(0, 21, kScreenW, 1, kColCrimson);
-    c.draw_text(8, 7, "MPC QUEST OS", kColCrimson, 1);
-    c.draw_text(92, 7, "CHOOSE MODE", kColText, 1);
-    c.draw_text_right(312, 7, e.layout_name(), kColAmber, 1);
+    // Top bar (y=0..20)
+    c.fill_rect(0, 0, kScreenW, 20, kColHeader);
+    c.fill_rect(0, 19, kScreenW, 1, kColCrimson);
+    c.draw_text(6, 6, "MPC QUEST OS", kColCrimson, 1);
+
+    // Center Cartridge pill (x=86..256, y=3, h=14)
+    const char* ctitle = e.cartridge().title;
+    if ((!ctitle || !ctitle[0]) && e.active_cartridge_index() >= 0) {
+        const CartridgeInfo* ci = e.cartridge_info(e.active_cartridge_index());
+        if (ci) ctitle = ci->title;
+    }
+    if (!ctitle || !ctitle[0]) ctitle = "DAY ONE TO PRO";
+    char cpill[32] = "CART: ";
+    str_append(cpill, sizeof(cpill), ctitle);
+    cpill[26] = '\0';
+    int pw = clampi(c.text_width(cpill, 1) + 10, 64, 170);
+    int px = 171 - pw / 2;
+    c.fill_rect(px, 3, pw, 14, kColPanelHi);
+    c.draw_rect(px, 3, pw, 14, (e.cartridge_count() > 1) ? kColCyan : kColBorder);
+    c.draw_text_center(px + pw / 2, 6, cpill, kColText, 1);
+
+    c.draw_text_right(314, 6, e.layout_name(), kColAmber, 1);
 
     struct Card {
         const char* pad;
@@ -478,25 +506,28 @@ void draw_mode_select(Canvas& c, const Engine& e) {
         const char* line2;
         uint32_t col;
     };
-    const Card cards[6] = {
+    const Card cards[8] = {
         {"P1", "1. BEAT HIGHWAY", "Guitar Hero tracks", "Day-1 to Liquid DnB", to_col(kHubColors[0])},
         {"P2", "2. EAR DETECTIVE", "Listen & mimic", "4-step Hint Ladder", to_col(kHubColors[1])},
         {"P3", "3. BEAT BUILDER", "Layer sequencer", "Strict/Free + Mute", to_col(kHubColors[2])},
         {"P4", "4. POSTURE LAB", "2-Hand POV fingers", "Std vs Mirrored", to_col(kHubColors[3])},
         {"P5", "5. SHORTCUT DOJO", "MPC 1.4 shortcuts", "Real beat scenarios", to_col(kHubColors[4])},
         {"P6", "6. KNOB & FX LAB", "Filter/Pan/Gate", "Ear target training", to_col(kHubColors[5])},
+        {"P7", "7. CHOP LAB", "Transient Sniper", "Slice & flip breaks", to_col(kHubColors[6])},
+        {"P8", "8. SCALE LAB", "16-Lvl Scale Pads", "Root, 5th & bass jam", to_col(kHubColors[7])},
     };
 
     int sel = static_cast<int>(e.active_hub());
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 0; i < 8; ++i) {
         int col = i & 1;
         int row = i >> 1;
         int x = (col == 0) ? 8 : 163;
-        int y = 26 + row * 61; // 26, 87, 148
+        int y = 24 + row * 47;
         int w = 149;
-        int h = 56;
+        int h = 44;
         bool active = (i == sel);
-        uint32_t accent = g_theme.is_light ? scale_col(cards[i].col, 0.58f) : cards[i].col;
+        bool is_vintage = g_theme.is_light && (((g_theme.bg >> 16) & 0xFFu) < 200u);
+        uint32_t accent = is_vintage ? kColText : (g_theme.is_light ? scale_col(cards[i].col, 0.48f) : cards[i].col);
 
         uint32_t card_bg = active ? (g_theme.is_light ? kColPanelHi : scale_col(cards[i].col, 0.22f)) : kColPanel;
         c.fill_rect(x, y, w, h, card_bg);
@@ -504,20 +535,21 @@ void draw_mode_select(Canvas& c, const Engine& e) {
         if (active) {
             c.fill_rect(x, y, 3, h, accent);
             float pulse = 0.65f + 0.35f * sinf_mq(e.time_sec() * 7.0f);
-            c.draw_rect(x - 1, y - 1, w + 2, h + 2, scale_col(g_theme.is_light ? accent : rgb32(255, 255, 255), pulse));
+            c.draw_rect(x - 1, y - 1, w + 2, h + 2, scale_col(g_theme.is_light ? accent : kColText, pulse));
         }
 
         // Pad badge pill + Title on top row
-        c.fill_rect(x + 6, y + 5, 18, 11, g_theme.is_light ? accent : scale_col(cards[i].col, 0.35f));
-        c.draw_rect(x + 6, y + 5, 18, 11, accent);
-        c.draw_text_center(x + 15, y + 7, cards[i].pad, rgb32(255, 255, 255), 1);
+        c.fill_rect(x + 5, y + 4, 17, 10, g_theme.is_light ? accent : scale_col(cards[i].col, 0.35f));
+        c.draw_rect(x + 5, y + 4, 17, 10, accent);
+        c.draw_text_center(x + 14, y + 6, cards[i].pad, is_vintage ? kColBg : (g_theme.is_light ? kColPanel : kColText), 1);
 
-        c.draw_text(x + 27, y + 7, cards[i].title, accent, 1, 19);
-        c.draw_text(x + 6, y + 24, cards[i].line1, kColText, 1, 23);
-        c.draw_text(x + 6, y + 38, cards[i].line2, kColDim, 1, 23);
+        c.draw_text(x + 25, y + 6, cards[i].title, accent, 1, 20);
+        c.draw_text(x + 6, y + 19, cards[i].line1, kColText, 1, 23);
+        c.draw_text(x + 6, y + 31, cards[i].line2, kColDim, 1, 23);
     }
 
-    c.draw_text_center(160, 211, "PADS 1-6: MODE | SHIFT+P16: SETTINGS | POWER", kColDim, 1);
+    c.draw_text_center(160, 213, "P1-P8:MODE | SMP SEL:CART | SHIFT+P16:SET", kColDim, 1);
+    draw_toast_banner(c, e);
 
     char b2lbl[20] = "B2:";
     str_append(b2lbl, sizeof(b2lbl), e.layout() == PadLayout::Mirrored ? "MIRROR" : "STD MAP");
@@ -761,6 +793,14 @@ void draw_lesson_intro(Canvas& c, const Engine& e) {
         }
     } else if (l.mode == LessonMode::KnobLab) {
         mask = 0xFFFFu;
+    } else if (l.mode == LessonMode::ChopLab) {
+        int sc = 4;
+        if (l.sub_offset < cart.chop_pool_count) {
+            sc = clampi(cart.chop_pool[l.sub_offset].slice_count, 1, 8);
+        }
+        mask = static_cast<uint16_t>((1u << sc) - 1u);
+    } else if (l.mode == LessonMode::ScaleLab) {
+        mask = 0xFFFFu;
     } else {
         mask = e.lesson_physical_mask(l);
     }
@@ -777,6 +817,8 @@ void draw_lesson_intro(Canvas& c, const Engine& e) {
     const char* left_hdr = "TAP PADS (1=THB 5=PNK)";
     if (l.mode == LessonMode::ShortcutDojo) left_hdr = "SHORTCUT PADS & BTNS";
     else if (l.mode == LessonMode::KnobLab) left_hdr = "KNOBS K1-K3 + PADS";
+    else if (l.mode == LessonMode::ChopLab) left_hdr = "CHOP SLICE PADS";
+    else if (l.mode == LessonMode::ScaleLab) left_hdr = "16-LVL SCALE PADS";
     c.draw_text(10, 27, left_hdr, kColDim, 1);
 
     const int gx0 = 12, gy0 = 40, cell = 32, gap = 4;
@@ -790,16 +832,18 @@ void draw_lesson_intro(Canvas& c, const Engine& e) {
             bool used = (mask & (1u << pad)) != 0;
             float fl = e.pad_flash(pad);
 
-            uint32_t bg = used ? scale_col(rcol, 0.28f + fl * 0.65f) : rgb32(15, 18, 26);
-            uint32_t br = used ? rcol : rgb32(34, 42, 56);
+            uint32_t bg = used
+                ? (g_theme.is_light ? kColPanelHi : scale_col(rcol, 0.28f + fl * 0.65f))
+                : kColInset;
+            uint32_t br = used ? (g_theme.is_light ? kColText : rcol) : kColBorder;
             c.fill_rect(px, py, cell, cell, bg);
             c.draw_rect(px, py, cell, cell, br);
 
             char pnum[6];
             fmt_int(pnum, sizeof(pnum), pad + 1);
-            c.draw_text(px + 3, py + 3, pnum, used ? kColDim : rgb32(48, 56, 70), 1);
+            c.draw_text(px + 3, py + 3, pnum, used ? kColText : kColDim, 1);
             if (used) {
-                c.draw_text_center(px + cell / 2, py + 18, e.physical_pad_finger(pad), rgb32(255, 255, 255), 1);
+                c.draw_text_center(px + cell / 2, py + 18, e.physical_pad_finger(pad), kColText, 1);
             }
         }
     }
@@ -881,7 +925,7 @@ void draw_lesson_intro(Canvas& c, const Engine& e) {
         c.draw_text(rx + 10, 115, "Match FX by ear!", kColText, 1);
 
         if (needs_hp) {
-            c.fill_rect(rx + 6, 138, rw - 12, 18, scale_col(kColAmber, 0.22f));
+            c.fill_rect(rx + 6, 138, rw - 12, 18, g_theme.is_light ? kColPanelHi : scale_col(kColAmber, 0.22f));
             c.draw_rect(rx + 6, 138, rw - 12, 18, kColAmber);
             c.draw_text_center(rx + rw / 2, 144, "HEADPHONES NEEDED!", kColAmber, 1);
         }
@@ -889,6 +933,58 @@ void draw_lesson_intro(Canvas& c, const Engine& e) {
         str_append_int(stbuf, sizeof(stbuf), l.sub_count);
         str_append(stbuf, sizeof(stbuf), "  B2:MODE");
         c.draw_text(rx + 6, 164, stbuf, kColDim, 1);
+    } else if (l.mode == LessonMode::ChopLab) {
+        int sc = 4;
+        if (l.sub_offset < cart.chop_pool_count) {
+            sc = clampi(cart.chop_pool[l.sub_offset].slice_count, 1, 8);
+        }
+        uint32_t coral = g_theme.is_light ? scale_col(to_col(kHubColors[6]), 0.52f) : to_col(kHubColors[6]);
+        c.draw_text(rx + 6, 46, "CHOP LAB WORKFLOW:", coral, 1);
+
+        c.fill_rect(rx + 6, 60, rw - 12, 36, kColPanelHi);
+        c.draw_rect(rx + 6, 60, rw - 12, 36, coral);
+        c.draw_text(rx + 10, 64, "PART A: SNIPER", coral, 1);
+        c.draw_text_wrapped(rx + 10, 76, 20, 2, "Zero-cross scrub & lock hits", kColText);
+
+        c.fill_rect(rx + 6, 102, rw - 12, 36, kColInset);
+        c.draw_rect(rx + 6, 102, rw - 12, 36, kColCyan);
+        c.draw_text(rx + 10, 106, "PART B: FLIP HWY", kColCyan, 1);
+        c.draw_text_wrapped(rx + 10, 118, 20, 2, "Flip your slices on 4 lanes!", kColText);
+
+        char scbuf[26] = "SLICES: ";
+        str_append_int(scbuf, sizeof(scbuf), sc);
+        str_append(scbuf, sizeof(scbuf), " CHOPS");
+        c.draw_text(rx + 6, 146, scbuf, kColGold, 1);
+        c.draw_text(rx + 6, 162, "WHEEL:SCRUB  B3:GO!", kColDim, 1);
+    } else if (l.mode == LessonMode::ScaleLab) {
+        const char* sname = "MINOR PENTATONIC";
+        const char* rname = "D";
+        if (l.sub_offset < cart.scale_pool_count) {
+            const ScaleLabMeta& sm = cart.scale_pool[l.sub_offset];
+            if (sm.scale_name[0]) sname = sm.scale_name;
+            if (sm.root_name[0]) rname = sm.root_name;
+        }
+        uint32_t cobalt = g_theme.is_light ? scale_col(to_col(kHubColors[7]), 0.52f) : to_col(kHubColors[7]);
+        c.draw_text(rx + 6, 46, "16-LEVELS SCALE:", cobalt, 1);
+        c.draw_text(rx + 6, 59, sname, kColText, 1, 21);
+
+        char rbuf[24] = "ROOT: ";
+        str_append(rbuf, sizeof(rbuf), rname);
+        c.draw_text(rx + 6, 72, rbuf, kColGold, 1);
+
+        c.fill_rect(rx + 6, 86, rw - 12, 22, kColPanelHi);
+        c.draw_rect(rx + 6, 86, rw - 12, 22, kColGold);
+        c.draw_text(rx + 10, 93, "1. ROOT (BEAT 1)", kColGold, 1);
+
+        c.fill_rect(rx + 6, 112, rw - 12, 22, kColInset);
+        c.draw_rect(rx + 6, 112, rw - 12, 22, kColCyan);
+        c.draw_text(rx + 10, 119, "2. PHRASE (IN KEY)", kColCyan, 1);
+
+        c.fill_rect(rx + 6, 138, rw - 12, 22, kColInset);
+        c.draw_rect(rx + 6, 138, rw - 12, 22, kColGreen);
+        c.draw_text(rx + 10, 145, "3. JAM (16-LEVELS)", kColGreen, 1);
+
+        c.draw_text(rx + 6, 166, "16LVL:DEG/NOTE B3:GO", kColDim, 1);
     } else {
         c.draw_text(rx + 6, 46, "PADS & FINGERS:", kColAmber, 1);
         int ly = 60;
@@ -929,6 +1025,8 @@ void draw_lesson_intro(Canvas& c, const Engine& e) {
     else if (l.mode == LessonMode::ShortcutDojo) {
         uint8_t dstg = e.dojo().stage;
         b2 = (dstg == 0) ? "B2:STUDIO" : (dstg == 1 ? "B2:REFLEX" : "B2:BLITZ");
+    } else if (l.mode == LessonMode::ChopLab || l.mode == LessonMode::ScaleLab) {
+        b2 = "B2:FIXED MAP";
     }
     c.draw_softkeys("B1:BACK", b2, "B3:START!");
 }
@@ -968,16 +1066,19 @@ void draw_right_hud(Canvas& c, const Engine& e) {
     c.draw_text(hx, 104, spbuf, kColText, 1);
 
     c.draw_text(hx, 118, "K1 GHOST", kColDim, 1);
-    c.fill_rect(hx, 128, 62, 5, rgb32(28, 36, 52));
-    c.fill_rect(hx, 128, static_cast<int>(62.0f * e.ghost_mix()), 5, kColCyan);
+    c.fill_rect(hx, 128, 62, 5, kColInset);
+    c.draw_rect(hx, 128, 62, 5, kColBorder);
+    c.fill_rect(hx + 1, 129, static_cast<int>(60.0f * e.ghost_mix()), 3, kColCyan);
 
     c.draw_text(hx, 138, "K2 BACK", kColDim, 1);
-    c.fill_rect(hx, 148, 62, 5, rgb32(28, 36, 52));
-    c.fill_rect(hx, 148, static_cast<int>(62.0f * e.backing_vol()), 5, kColGreen);
+    c.fill_rect(hx, 148, 62, 5, kColInset);
+    c.draw_rect(hx, 148, 62, 5, kColBorder);
+    c.fill_rect(hx + 1, 149, static_cast<int>(60.0f * e.backing_vol()), 3, kColGreen);
 
     c.draw_text(hx, 158, "K3 FILT", kColDim, 1);
-    c.fill_rect(hx, 168, 62, 5, rgb32(28, 36, 52));
-    c.fill_rect(hx, 168, static_cast<int>(62.0f * e.filter_cutoff()), 5, kColAmber);
+    c.fill_rect(hx, 168, 62, 5, kColInset);
+    c.draw_rect(hx, 168, 62, 5, kColBorder);
+    c.fill_rect(hx + 1, 169, static_cast<int>(60.0f * e.filter_cutoff()), 3, kColAmber);
 
     c.fill_rect(hx, 180, 64, 1, kColBorder);
     const char* rlbl[4] = {"R1", "R2", "R3", "R4"};
@@ -1731,6 +1832,766 @@ void draw_knob_lab(Canvas& c, const Engine& e) {
     c.draw_softkeys("B1:MAP", "B2:PEEK TARGET", "B3:RESET");
 }
 
+void draw_chop_lab(Canvas& c, const Engine& e) {
+    const Cartridge& cart = e.cartridge();
+    const LessonDef& l = cart.lessons[e.selected_lesson()];
+    const ChopLabState& cl = e.chop_lab();
+    const RunStats& st = e.stats();
+
+    uint32_t coral = g_theme.is_light ? scale_col(to_col(kHubColors[6]), 0.50f) : to_col(kHubColors[6]);
+    int slice_count = clampi(cl.slice_count > 0 ? cl.slice_count : 4, 1, 8);
+    const WaveformPeaks* pk = e.audio().backing_peaks(cl.source_slot);
+    const SampleSlot& ss = e.audio().slot_info(cl.source_slot);
+    float total_ms = (ss.loaded && ss.length > 0)
+        ? (static_cast<float>(ss.length) * 1000.0f / static_cast<float>(kSampleRate))
+        : 2000.0f;
+    if (cl.end_ms[slice_count - 1] > total_ms) total_ms = cl.end_ms[slice_count - 1];
+    if (total_ms < 100.0f) total_ms = 100.0f;
+
+    if (cl.phase == ChopPhase::Snipe) {
+        int cur = clampi(cl.cur_slice, 0, slice_count - 1);
+        const ChopSliceDef* sdef = nullptr;
+        if (l.sub_offset < cart.chop_pool_count) {
+            const ChopLabMeta& cm = cart.chop_pool[l.sub_offset];
+            uint16_t si = static_cast<uint16_t>(cm.slice_offset + cur);
+            if (si < cart.chop_slice_count) sdef = &cart.chop_slices[si];
+        }
+
+        float marker_ms = clampf(cl.marker_ms[cur], 0.0f, total_ms);
+        float target_ms = sdef ? sdef->target_ms : marker_ms;
+        float end_ms = clampf(cl.end_ms[cur] > marker_ms ? cl.end_ms[cur] : total_ms, marker_ms + 10.0f, total_ms);
+        float err_ms = marker_ms - target_ms;
+        float abs_err = fabsf_mq(err_ms);
+        int err_i = static_cast<int>(err_ms >= 0.0f ? (err_ms + 0.5f) : (err_ms - 0.5f));
+
+        // Header (y=0..19)
+        c.fill_rect(0, 0, kScreenW, 19, kColHeader);
+        c.fill_rect(0, 18, kScreenW, 1, kColBorder);
+        c.draw_text(6, 6, l.title, coral, 1, 24);
+
+        char cpill[16] = "CHOP ";
+        str_append_int(cpill, sizeof(cpill), cur + 1);
+        str_append(cpill, sizeof(cpill), "/");
+        str_append_int(cpill, sizeof(cpill), slice_count);
+        c.fill_rect(158, 2, 64, 14, kColPanelHi);
+        c.draw_rect(158, 2, 64, 14, coral);
+        c.draw_text_center(190, 5, cpill, kColText, 1);
+        c.draw_text_right(314, 6, "PART A: CHOP", kColAmber, 1);
+
+        // Zoom window [win_start, win_end] (320ms window centered around marker_ms)
+        float win_ms = (total_ms < 320.0f) ? total_ms : 320.0f;
+        float win_start = (total_ms > win_ms)
+            ? clampf(marker_ms - win_ms * 0.5f, 0.0f, total_ms - win_ms)
+            : 0.0f;
+        float win_end = win_start + win_ms;
+        if (win_end <= win_start) win_end = win_start + 1.0f;
+
+        // Overview bar (8, 22, 228, 17)
+        c.fill_rect(8, 22, 228, 17, kColInset);
+        c.draw_rect(8, 22, 228, 17, kColBorder);
+        if (pk && pk->valid) {
+            const int ocy = 30;
+            for (int ox = 0; ox < 226; ++ox) {
+                int b = clampi((ox * kPeakBins) / 226, 0, kPeakBins - 1);
+                int ty = clampi(ocy - (pk->max_val[b] * 6) / 127, 23, 37);
+                int by = clampi(ocy - (pk->min_val[b] * 6) / 127, 23, 37);
+                if (by < ty) by = ty;
+                c.fill_rect(9 + ox, ty, 1, by - ty + 1, kColDim);
+            }
+        }
+        for (int s = 0; s < slice_count; ++s) {
+            int tx = 9 + clampi(static_cast<int>((cl.marker_ms[s] / total_ms) * 225.0f), 0, 225);
+            uint32_t tc = (s == cur) ? kColGold : (cl.slice_grade[s] > 0 ? kColGreen : kColBorder);
+            c.fill_rect(tx, 23, (s == cur) ? 2 : 1, 15, tc);
+        }
+        {
+            int zx0 = 9 + clampi(static_cast<int>((win_start / total_ms) * 225.0f), 0, 225);
+            int zx1 = 9 + clampi(static_cast<int>((win_end / total_ms) * 225.0f), 0, 225);
+            int zw = (zx1 - zx0 < 8) ? 8 : (zx1 - zx0);
+            if (zx0 + zw > 235) zx0 = 235 - zw;
+            c.draw_rect(zx0, 22, zw, 17, kColCyan);
+        }
+
+        // Right A/B badge (240, 22, 72, 17)
+        uint32_t ab_col = cl.ab_sloppy_mode ? kColRed : kColGreen;
+        c.fill_rect(240, 22, 72, 17, kColPanelHi);
+        c.draw_rect(240, 22, 72, 17, ab_col);
+        c.draw_text_center(276, 27, cl.ab_sloppy_mode ? "B:SLOPPY" : "A:CLEAN", ab_col, 1);
+
+        // Zoomed waveform card (8, 41, 304, 116)
+        c.fill_rect(8, 41, 304, 116, kColPanel);
+        c.draw_rect(8, 41, 304, 116, kColBorder);
+
+        c.draw_text(14, 44, "WIN: 320ms", kColDim, 1);
+
+        uint32_t acc_col = (abs_err <= 12.0f) ? kColGreen : (abs_err <= 22.0f ? kColAmber : kColRed);
+        char abuf[22];
+        str_copy(abuf, sizeof(abuf), (abs_err <= 12.0f) ? "CLEAN " : (abs_err <= 22.0f ? "CLOSE " : "CLICK! "));
+        if (err_i >= 0) str_append(abuf, sizeof(abuf), "+");
+        str_append_int(abuf, sizeof(abuf), err_i);
+        str_append(abuf, sizeof(abuf), "ms");
+        c.fill_rect(104, 42, 112, 11, kColPanelHi);
+        c.draw_rect(104, 42, 112, 11, acc_col);
+        c.draw_text_center(160, 44, abuf, acc_col, 1);
+
+        bool zc_ok = (abs_err <= 12.0f);
+        c.draw_text_right(306, 44, zc_ok ? "0-CROSS: OK" : "MID-CYCLE!", zc_ok ? kColGreen : kColRed, 1);
+
+        // O(W) bipolar zoomed waveform canvas (10, 54, 300, 88) reading ONLY backing_peaks!
+        c.fill_rect(10, 54, 300, 88, kColInset);
+        c.draw_rect(10, 54, 300, 88, kColBorder);
+        const int mid_y = 98;
+        c.fill_rect(11, mid_y, 298, 1, kColBorder);
+
+        if (target_ms >= win_start && target_ms <= win_end) {
+            int tgx = 10 + clampi(static_cast<int>(((target_ms - win_start) / (win_end - win_start)) * 299.0f), 1, 298);
+            int zgw = clampi(static_cast<int>((24.0f / (win_end - win_start)) * 299.0f), 8, 36);
+            int zgx = clampi(tgx - zgw / 2, 11, 309 - zgw);
+            c.fill_rect(zgx, mid_y - 2, zgw, 5, kColPanelHi);
+            c.draw_rect(zgx, mid_y - 2, zgw, 5, kColGreen);
+            for (int dy = 56; dy < 140; dy += 4) c.put_pixel(tgx, dy, kColCyan);
+        }
+
+        if (pk && pk->valid) {
+            for (int px = 0; px < 300; ++px) {
+                float t_ms = win_start + (static_cast<float>(px) / 299.0f) * (win_end - win_start);
+                float fbin = clampf((t_ms / total_ms) * static_cast<float>(kPeakBins - 1),
+                                    0.0f, static_cast<float>(kPeakBins - 1));
+                int b0 = static_cast<int>(fbin);
+                int b1 = (b0 + 1 < kPeakBins) ? (b0 + 1) : b0;
+                float frac = fbin - static_cast<float>(b0);
+                float maxv = static_cast<float>(pk->max_val[b0]) * (1.0f - frac) +
+                             static_cast<float>(pk->max_val[b1]) * frac;
+                float minv = static_cast<float>(pk->min_val[b0]) * (1.0f - frac) +
+                             static_cast<float>(pk->min_val[b1]) * frac;
+                int yt = mid_y - clampi(static_cast<int>(maxv * 38.0f / 127.0f), 0, 40);
+                int yb = mid_y - clampi(static_cast<int>(minv * 38.0f / 127.0f), -40, 0);
+                if (yb < yt) yb = yt;
+                bool in_slice = (t_ms >= marker_ms && t_ms <= end_ms);
+                c.fill_rect(10 + px, yt, 1, yb - yt + 1, in_slice ? kColCyan : kColDim);
+            }
+        }
+
+        // Placed slice markers [1]..[N]
+        for (int s = 0; s < slice_count; ++s) {
+            if (s == cur) continue;
+            if (cl.marker_ms[s] < win_start || cl.marker_ms[s] > win_end) continue;
+            int sx = 10 + clampi(static_cast<int>(((cl.marker_ms[s] - win_start) / (win_end - win_start)) * 299.0f), 1, 297);
+            uint32_t scol = (cl.slice_grade[s] == 3) ? kColGreen : (cl.slice_grade[s] == 2 ? kColAmber : kColDim);
+            c.fill_rect(sx, 55, 1, 86, scol);
+            char mb[6] = "[";
+            str_append_int(mb, sizeof(mb), s + 1);
+            str_append(mb, sizeof(mb), "]");
+            int bx = clampi(sx - 8, 12, 290);
+            c.fill_rect(bx, 56, 19, 10, kColPanelHi);
+            c.draw_rect(bx, 56, 19, 10, scol);
+            c.draw_text_center(bx + 9, 58, mb, scol, 1);
+        }
+
+        // Color-coded active scrub bar
+        {
+            int mx = 10 + clampi(static_cast<int>(((marker_ms - win_start) / (win_end - win_start)) * 299.0f), 2, 297);
+            c.fill_rect(mx - 1, 55, 2, 86, acc_col);
+            char cur_b[6] = "[";
+            str_append_int(cur_b, sizeof(cur_b), cur + 1);
+            str_append(cur_b, sizeof(cur_b), "]");
+            int bx = clampi(mx - 9, 12, 290);
+            c.fill_rect(bx, 129, 19, 11, acc_col);
+            c.draw_text_center(bx + 9, 131, cur_b, g_theme.is_light ? kColPanel : kColBg, 1);
+        }
+
+        if (cl.ab_sloppy_mode) {
+            float slp_ms = clampf(target_ms + 38.0f, 0.0f, total_ms);
+            if (slp_ms >= win_start && slp_ms <= win_end) {
+                int bx = 10 + clampi(static_cast<int>(((slp_ms - win_start) / (win_end - win_start)) * 299.0f), 2, 297);
+                c.fill_rect(bx, 55, 2, 86, kColRed);
+                c.fill_rect(clampi(bx - 5, 12, 296), 56, 11, 10, kColRed);
+                c.draw_text_center(clampi(bx, 17, 301), 58, "B", g_theme.is_light ? kColPanel : kColBg, 1);
+            }
+        }
+
+        // Live sweeping playhead (preview_timer)
+        if (cl.preview_timer > 0.0f && cl.preview_len_ms > 1.0f) {
+            float len_s = clampf(cl.preview_len_ms * 0.001f, 0.05f, 2.0f);
+            float elapsed_ms = clampf((len_s - cl.preview_timer) * 1000.0f, 0.0f, cl.preview_len_ms);
+            float ph_ms = cl.preview_start_ms + elapsed_ms;
+            if (ph_ms >= win_start && ph_ms <= win_end) {
+                int phx = 10 + clampi(static_cast<int>(((ph_ms - win_start) / (win_end - win_start)) * 299.0f), 1, 298);
+                c.fill_rect(phx, 55, 2, 86, kColText);
+            }
+        }
+
+        // Accuracy tuning bar (14, 144, 292, 9)
+        c.fill_rect(14, 144, 292, 9, kColInset);
+        c.draw_rect(14, 144, 292, 9, kColBorder);
+        c.fill_rect(141, 145, 38, 7, kColPanelHi);
+        c.fill_rect(160, 143, 1, 11, kColText);
+        float norm_err = clampf(err_ms / 60.0f, -1.0f, 1.0f);
+        int nx = 160 + static_cast<int>(norm_err * 140.0f);
+        c.fill_rect(clampi(nx - 3, 15, 300), 145, 6, 7, acc_col);
+
+        // A/B compare strip (8, 159, 304, 27)
+        c.fill_rect(8, 159, 304, 27, kColPanel);
+        c.draw_rect(8, 159, 304, 27, cl.ab_sloppy_mode ? kColRed : kColBorder);
+        c.fill_rect(13, 161, 68, 11, !cl.ab_sloppy_mode ? kColPanelHi : kColInset);
+        c.draw_rect(13, 161, 68, 11, !cl.ab_sloppy_mode ? kColGreen : kColBorder);
+        c.draw_text_center(47, 163, "A:CLEAN", !cl.ab_sloppy_mode ? kColGreen : kColDim, 1);
+
+        c.fill_rect(85, 161, 58, 11, cl.ab_sloppy_mode ? kColPanelHi : kColInset);
+        c.draw_rect(85, 161, 58, 11, cl.ab_sloppy_mode ? kColRed : kColBorder);
+        c.draw_text_center(114, 163, "B:SLOPPY", cl.ab_sloppy_mode ? kColRed : kColDim, 1);
+
+        if (sdef && sdef->label[0]) {
+            char slbl[24] = "SLICE: ";
+            str_append(slbl, sizeof(slbl), sdef->label);
+            c.draw_text_right(306, 164, slbl, coral, 1);
+        } else {
+            c.draw_text_right(306, 164, "B2 TO COMPARE", kColDim, 1);
+        }
+
+        if (cl.feedback_timer > 0.0f && cl.feedback_msg[0]) {
+            c.draw_text_center(160, 175, cl.feedback_msg, kColGold, 1);
+        } else {
+            c.draw_text_center(160, 175, "WHY: 0-CROSS = CLEAN HIT, MID-CYCLE = CLICK!", kColDim, 1);
+        }
+
+        // Bottom instruction strip (8, 189, 304, 30)
+        c.fill_rect(8, 189, 304, 30, kColPanel);
+        c.draw_rect(8, 189, 304, 30, kColBorder);
+        c.draw_text_center(160, 194, "WHEEL:SCRUB  SHIFT:10ms  PAD1-8:PREVIEW", kColText, 1);
+        c.draw_text_center(160, 206, "GREEN = CLEAN ZERO-CROSS | B3:LOCK SLICE!", kColGreen, 1);
+
+        c.draw_softkeys("B1:MAP", "B2:A/B HEAR", (cur + 1 >= slice_count) ? "B3:FLIP IT!" : "B3:SLICE!");
+        return;
+    }
+
+    // Part B: ChopPhase::Flip & ChopPhase::Jam
+    bool is_jam = (cl.phase == ChopPhase::Jam);
+    c.fill_rect(0, 0, kScreenW, 18, kColHeader);
+    c.draw_text(6, 5, l.title, coral, 1, 24);
+    c.fill_rect(158, 2, 62, 12, kColPanelHi);
+    c.draw_rect(158, 2, 62, 12, is_jam ? kColGreen : kColCyan);
+    c.draw_text_center(189, 4, is_jam ? "FREE JAM" : "FLIP HWY", is_jam ? kColGreen : kColCyan, 1);
+    c.draw_text_right(314, 5, is_jam ? "JAM MODE" : "PART B: FLIP", kColAmber, 1);
+
+    float total_beats = static_cast<float>((l.bars > 0 ? l.bars : 2) * 4);
+    float prog = is_jam ? 1.0f : clampf(e.song_beat() / (total_beats > 0.0f ? total_beats : 1.0f), 0.0f, 1.0f);
+    c.fill_rect(0, 16, 246, 2, kColInset);
+    c.fill_rect(0, 16, static_cast<int>(246.0f * prog), 2, is_jam ? kColGreen : kColCyan);
+
+    // 4-lane highway (y=18..169, hit_y=158)
+    const int hw_top = 18, hw_bot = 169, hit_y = 158;
+    const float beats_visible = 2.2f;
+    const float px_per_beat = static_cast<float>(hit_y - hw_top) / beats_visible;
+    const int lane_x[4] = {4, 64, 124, 184};
+    const int lane_w = 56;
+
+    for (int lane = 0; lane < 4; ++lane) {
+        c.fill_rect(lane_x[lane], hw_top, lane_w, hw_bot - hw_top, kColInset);
+        float fl = e.lane_flash(lane);
+        if (fl > 0.01f) {
+            uint8_t a = static_cast<uint8_t>(clampi(static_cast<int>(fl * 90.0f), 0, 90));
+            c.blend_rect(lane_x[lane], hw_top, lane_w, hw_bot - hw_top, e.lane_flash_color(lane), a);
+        }
+        c.fill_rect(lane_x[lane] - 2, hw_top, 1, hw_bot - hw_top, kColBorder);
+    }
+    c.fill_rect(244, hw_top, 2, hw_bot - hw_top, kColBorder);
+
+    float cur_beat = e.song_beat();
+    if (is_jam) {
+        int pb = (cur_beat >= 0.0f) ? (static_cast<int>(floorf_mq(cur_beat)) % 4) : 0;
+        c.fill_rect(12, 32, 222, 68, kColPanel);
+        c.draw_rect(12, 32, 222, 68, kColGreen);
+        c.draw_text_center(123, 40, "FREE CHOP JAM!", kColGreen, 2);
+        c.draw_text_center(123, 64, "TAP C1-C8 TO RE-FLIP YOUR CHOPS!", kColText, 1);
+        for (int b = 0; b < 4; ++b) {
+            int bx = 58 + b * 34;
+            bool act = (b == pb);
+            c.fill_rect(bx, 79, 26, 14, act ? kColGreen : kColInset);
+            c.draw_rect(bx, 79, 26, 14, act ? kColText : kColBorder);
+            char bn[4];
+            fmt_int(bn, sizeof(bn), b + 1);
+            c.draw_text_center(bx + 13, 82, bn, act ? (g_theme.is_light ? kColPanel : kColBg) : kColDim, 1);
+        }
+        if (cl.feedback_timer > 0.0f && cl.feedback_msg[0]) {
+            c.fill_rect(24, 114, 198, 22, kColPanelHi);
+            c.draw_rect(24, 114, 198, 22, kColGold);
+            c.draw_text_center(123, 121, cl.feedback_msg, kColGold, 1);
+        }
+    } else {
+        int first_b = static_cast<int>(floorf_mq(cur_beat - 0.5f));
+        int last_b = static_cast<int>(floorf_mq(cur_beat + beats_visible + 1.0f));
+        for (int b = first_b; b <= last_b; ++b) {
+            float db = static_cast<float>(b) - cur_beat;
+            int y = hit_y - static_cast<int>(db * px_per_beat);
+            if (y >= hw_top && y < hw_bot) {
+                bool is_bar = (b >= 0 && (b % 4 == 0));
+                c.fill_rect(4, y, 236, is_bar ? 2 : 1, is_bar ? kColDim : kColBorder);
+            }
+        }
+
+        c.fill_rect(4, hit_y - 2, 236, 4, kColBorder);
+        for (int lane = 0; lane < 4; ++lane) {
+            float fl = e.lane_flash(lane);
+            uint32_t rc = (fl > 0.05f) ? e.lane_flash_color(lane) : kColDim;
+            c.fill_rect(lane_x[lane] + 2, hit_y - 6, lane_w - 4, 12, kColPanel);
+            c.draw_rect(lane_x[lane] + 2, hit_y - 6, lane_w - 4, 12, rc);
+        }
+
+        for (uint16_t i = 0; i < l.note_count; ++i) {
+            const NoteEvent& n = l.notes[i];
+            if (n.hit) continue;
+            float db = n.beat - cur_beat;
+            if (db < -0.35f || db > beats_visible + 0.2f) continue;
+
+            uint8_t dp = n.display_pad;
+            int y = hit_y - static_cast<int>(db * px_per_beat);
+            int lane = pad_col(dp);
+            int row = pad_row(dp);
+            int nx = lane_x[lane] + 4;
+            int nw = lane_w - 8;
+            int nh = 15;
+            int ny = y - nh / 2;
+
+            uint32_t col = to_col(kRowColors[row]);
+            if (n.missed) col = scale_col(kColRed, 0.5f);
+            else if (g_theme.is_light) col = scale_col(col, 0.65f);
+
+            c.fill_rect(nx, ny, nw, nh, col);
+            c.draw_rect(nx, ny, nw, nh, kColBorder);
+            c.fill_rect(nx + 9, ny + 3, nw - 18, 9, kColPanel);
+            char pbuf[10] = "C";
+            str_append_int(pbuf, sizeof(pbuf), dp + 1);
+            c.draw_text_center(nx + nw / 2, ny + 4, pbuf, kColText, 1);
+        }
+
+        if (cur_beat < 0.0f) {
+            int count_num = static_cast<int>(floorf_mq(-cur_beat)) + 1;
+            c.blend_rect(44, 58, 160, 52, kColPanel, 225);
+            c.draw_rect(44, 58, 160, 52, kColCyan);
+            c.draw_text_center(124, 66, cl.demo_flip ? "DEMO FLIP" : "GET READY", kColAmber, 1);
+            char cbuf[8];
+            fmt_int(cbuf, sizeof(cbuf), count_num);
+            c.draw_text_center(124, 83, cbuf, kColText, 2);
+        }
+
+        if (!cl.demo_flip && st.grade_timer > 0.0f && st.last_grade != HitGrade::None) {
+            const char* gtxt = (st.last_grade == HitGrade::Perfect) ? "PERFECT!" :
+                               (st.last_grade == HitGrade::Good) ? "GOOD!" : "MISS";
+            uint32_t gcol = (st.last_grade == HitGrade::Perfect) ? kColGreen :
+                            (st.last_grade == HitGrade::Good) ? kColAmber : kColRed;
+            c.blend_rect(58, 126, 132, 18, kColPanel, 220);
+            c.draw_rect(58, 126, 132, 18, gcol);
+            c.draw_text_center(124, 131, gtxt, gcol, 1);
+        }
+    }
+
+    // Compact Right HUD (x=246..319, y=18..169)
+    {
+        const int hx = 250;
+        c.fill_rect(246, 18, 74, 151, kColPanel);
+        c.draw_text(hx, 23, "SCORE", kColDim, 1);
+        char sbuf[16];
+        fmt_uint(sbuf, sizeof(sbuf), st.score);
+        c.draw_text(hx, 33, sbuf, kColText, 1);
+
+        c.draw_text(hx, 47, "COMBO", kColDim, 1);
+        char cbuf[16];
+        fmt_int(cbuf, sizeof(cbuf), st.combo);
+        c.draw_text(hx, 57, cbuf, (st.combo >= 10) ? kColGold : kColCyan, 1);
+
+        c.draw_text(hx, 71, "ACC", kColDim, 1);
+        uint16_t judged = st.perfect_count + st.good_count + st.miss_count;
+        uint8_t acc = (judged > 0) ? Engine::compute_accuracy(st.perfect_count, st.good_count, judged) : 100;
+        char abuf[12];
+        fmt_int(abuf, sizeof(abuf), acc);
+        str_append(abuf, sizeof(abuf), "%");
+        c.draw_text(hx, 81, abuf, (acc >= 85) ? kColGreen : kColAmber, 1);
+
+        char spbuf[16] = "SPD ";
+        str_append_int(spbuf, sizeof(spbuf), e.speed_percent());
+        str_append(spbuf, sizeof(spbuf), "%");
+        c.draw_text(hx, 96, spbuf, kColDim, 1);
+
+        c.fill_rect(hx, 108, 64, 1, kColBorder);
+        c.draw_text(hx, 113, "CHOPS", kColDim, 1);
+        for (int s = 0; s < slice_count; ++s) {
+            int cx = hx + (s & 3) * 16;
+            int cy = 125 + (s >> 2) * 18;
+            uint32_t gcol = (cl.slice_grade[s] == 3) ? kColGreen :
+                            (cl.slice_grade[s] == 2) ? kColAmber :
+                            (cl.slice_grade[s] == 1) ? kColRed : kColBorder;
+            c.fill_rect(cx, cy, 14, 14, kColInset);
+            c.draw_rect(cx, cy, 14, 14, gcol);
+            char cn[4];
+            fmt_int(cn, sizeof(cn), s + 1);
+            c.draw_text_center(cx + 7, cy + 4, cn, gcol, 1);
+        }
+    }
+
+    // Docked live chop pad strip (y=171..218)
+    c.fill_rect(4, 171, 312, 48, kColPanel);
+    c.draw_rect(4, 171, 312, 48, kColBorder);
+    if (slice_count <= 4) {
+        for (int s = 0; s < slice_count; ++s) {
+            int cx = 8 + s * 77;
+            int cy = 174;
+            int cw = 74;
+            int ch = 42;
+            float fl = e.pad_flash(s);
+            uint32_t rcol = to_col(kRowColors[pad_row(s)]);
+            uint32_t accent = g_theme.is_light ? scale_col(rcol, 0.55f) : rcol;
+            c.fill_rect(cx, cy, cw, ch, fl > 0.1f ? kColPanelHi : kColInset);
+            c.draw_rect(cx, cy, cw, ch, fl > 0.1f ? kColText : accent);
+
+            char clbl[6] = "C";
+            str_append_int(clbl, sizeof(clbl), s + 1);
+            c.draw_text(cx + 4, cy + 3, clbl, accent, 1);
+
+            if (pk && pk->valid) {
+                float s0 = cl.marker_ms[s];
+                float s1 = (cl.end_ms[s] > s0) ? cl.end_ms[s] : total_ms;
+                int wy = cy + 26;
+                for (int wx = 0; wx < cw - 10; ++wx) {
+                    float t_ms = s0 + (static_cast<float>(wx) / static_cast<float>(cw - 11)) * (s1 - s0);
+                    int b = clampi(static_cast<int>((t_ms / total_ms) * kPeakBins), 0, kPeakBins - 1);
+                    int yt = clampi(wy - (pk->max_val[b] * 11) / 127, cy + 14, cy + ch - 3);
+                    int yb = clampi(wy - (pk->min_val[b] * 11) / 127, cy + 14, cy + ch - 3);
+                    if (yb < yt) yb = yt;
+                    c.fill_rect(cx + 5 + wx, yt, 1, yb - yt + 1, fl > 0.1f ? kColText : accent);
+                }
+            }
+        }
+    } else {
+        for (int s = 0; s < slice_count; ++s) {
+            int col = s & 3;
+            int row = s >> 2;
+            int disp_row = 1 - row;
+            int cx = 8 + col * 77;
+            int cy = 174 + disp_row * 22;
+            int cw = 74;
+            int ch = 20;
+            float fl = e.pad_flash(s);
+            uint32_t rcol = to_col(kRowColors[pad_row(s)]);
+            uint32_t accent = g_theme.is_light ? scale_col(rcol, 0.55f) : rcol;
+            c.fill_rect(cx, cy, cw, ch, fl > 0.1f ? kColPanelHi : kColInset);
+            c.draw_rect(cx, cy, cw, ch, fl > 0.1f ? kColText : accent);
+
+            char clbl[6] = "C";
+            str_append_int(clbl, sizeof(clbl), s + 1);
+            c.draw_text(cx + 3, cy + 6, clbl, accent, 1);
+
+            if (pk && pk->valid) {
+                float s0 = cl.marker_ms[s];
+                float s1 = (cl.end_ms[s] > s0) ? cl.end_ms[s] : total_ms;
+                int wy = cy + 10;
+                for (int wx = 0; wx < 44; ++wx) {
+                    float t_ms = s0 + (static_cast<float>(wx) / 43.0f) * (s1 - s0);
+                    int b = clampi(static_cast<int>((t_ms / total_ms) * kPeakBins), 0, kPeakBins - 1);
+                    int yt = clampi(wy - (pk->max_val[b] * 7) / 127, cy + 2, cy + ch - 3);
+                    int yb = clampi(wy - (pk->min_val[b] * 7) / 127, cy + 2, cy + ch - 3);
+                    if (yb < yt) yb = yt;
+                    c.fill_rect(cx + 25 + wx, yt, 1, yb - yt + 1, fl > 0.1f ? kColText : accent);
+                }
+            }
+        }
+    }
+
+    c.draw_softkeys("B1:RE-CHOP",
+                    cl.demo_flip ? "B2:PLAY FLIP" : "B2:DEMO FLIP",
+                    is_jam ? "B3:DONE!" : "B3:FREE JAM");
+}
+
+void draw_scale_lab(Canvas& c, const Engine& e) {
+    const Cartridge& cart = e.cartridge();
+    const LessonDef& l = cart.lessons[e.selected_lesson()];
+    const ScaleLabState& slab = e.scale_lab();
+    const RunStats& st = e.stats();
+
+    const ScaleLabMeta* sm = (l.sub_offset < cart.scale_pool_count) ? &cart.scale_pool[l.sub_offset] : nullptr;
+    uint32_t cobalt = g_theme.is_light ? scale_col(to_col(kHubColors[7]), 0.50f) : to_col(kHubColors[7]);
+
+    // Header (y=0..19)
+    c.fill_rect(0, 0, kScreenW, 19, kColHeader);
+    c.fill_rect(0, 18, kScreenW, 1, kColBorder);
+    c.draw_text(6, 6, l.title, cobalt, 1, 24);
+
+    c.fill_rect(154, 2, 78, 14, kColPanelHi);
+    c.draw_rect(154, 2, 78, 14, cobalt);
+    c.draw_text_center(193, 5, "16-LVL SCALE", kColText, 1);
+
+    char rinfo[20];
+    fmt_int(rinfo, sizeof(rinfo), static_cast<int>(l.bpm + 0.5f));
+    str_append(rinfo, sizeof(rinfo), " BPM ");
+    str_append(rinfo, sizeof(rinfo), (sm && sm->root_name[0]) ? sm->root_name : "D2");
+    c.draw_text_right(314, 6, rinfo, kColAmber, 1);
+
+    // Left 4x4 Scale Keyboard (gx0=8, gy0=36, cell=34, gap=3, disp_row = 3 - row)
+    c.draw_text(8, 24, slab.show_degrees ? "PADS: DEGREES" : "PADS: NOTES", kColDim, 1);
+    if (slab.octave_shift != 0) {
+        char obuf[10] = "OCT";
+        if (slab.octave_shift > 0) str_append(obuf, sizeof(obuf), "+");
+        str_append_int(obuf, sizeof(obuf), slab.octave_shift);
+        c.draw_text_right(153, 24, obuf, kColGold, 1);
+    }
+
+    float cur_beat = e.song_beat();
+    float loop_beats = static_cast<float>((l.bars > 0 ? l.bars : 2) * 4);
+    float loop_pos = -1.0f;
+    if (cur_beat >= 0.0f && loop_beats > 0.1f) {
+        if (!slab.demo_playing && slab.stage == ScaleStage::Phrase && cur_beat >= loop_beats) {
+            loop_pos = loop_beats - 0.001f;
+        } else {
+            loop_pos = cur_beat - floorf_mq(cur_beat / loop_beats) * loop_beats;
+        }
+    }
+
+    int active_target_pad = -1;
+    if (slab.stage == ScaleStage::Phrase && loop_pos >= 0.0f) {
+        for (uint16_t i = 0; i < l.note_count; ++i) {
+            if (!slab.demo_playing && (l.notes[i].hit || l.notes[i].missed)) continue;
+            float db = l.notes[i].beat - loop_pos;
+            if (db >= -0.15f && db <= 0.45f) {
+                active_target_pad = l.notes[i].display_pad;
+                break;
+            }
+        }
+    }
+
+    const int gx0 = 8, gy0 = 36, cell = 34, gap = 3;
+    for (int row = 0; row < 4; ++row) {
+        int disp_row = 3 - row;
+        for (int col = 0; col < 4; ++col) {
+            int pad = row * 4 + col;
+            int px = gx0 + col * (cell + gap);
+            int py = gy0 + disp_row * (cell + gap);
+            bool is_root = sm ? ((sm->root_mask & (1u << pad)) != 0) : (pad == 0);
+            bool is_fifth = sm ? ((sm->fifth_mask & (1u << pad)) != 0) : (pad == 4);
+            float fl = e.pad_flash(pad);
+            bool is_target = (pad == active_target_pad);
+
+            uint32_t bg = kColPanel;
+            uint32_t br = kColBorder;
+            if (fl > 0.05f) {
+                bg = kColPanelHi;
+                br = (e.pad_flash_grade(pad) == HitGrade::Miss) ? kColRed : kColText;
+            } else if (is_target) {
+                bg = kColPanelHi;
+                br = kColGreen;
+            } else if (is_root) {
+                bg = kColPanelHi;
+                br = kColGold;
+            } else if (is_fifth) {
+                bg = kColPanelHi;
+                br = kColCyan;
+            }
+
+            c.fill_rect(px, py, cell, cell, bg);
+            c.draw_rect(px, py, cell, cell, br);
+
+            char pnum[4];
+            fmt_int(pnum, sizeof(pnum), pad + 1);
+            c.draw_text(px + 2, py + 2, pnum, kColDim, 1);
+
+            if (is_root) {
+                c.fill_rect(px + cell - 10, py + 2, 8, 9, kColGold);
+                c.draw_text_center(px + cell - 6, py + 3, "R", g_theme.is_light ? kColPanel : kColBg, 1);
+            } else if (is_fifth) {
+                c.fill_rect(px + cell - 10, py + 2, 8, 9, kColCyan);
+                c.draw_text_center(px + cell - 6, py + 3, "5", g_theme.is_light ? kColPanel : kColBg, 1);
+            }
+
+            int base_semi = sm ? sm->semitones[pad] : pad;
+            int semi = base_semi + slab.octave_shift * 12;
+            uint32_t ncol = is_root ? kColGold : (is_fifth ? kColCyan : kColText);
+            if (slab.show_degrees) {
+                c.draw_text_center(px + cell / 2, py + 19, Engine::scale_degree_label(base_semi), ncol, 1);
+            } else {
+                char nbuf[10];
+                Engine::format_scale_note((sm && sm->root_name[0]) ? sm->root_name : "D2", semi, nbuf, sizeof(nbuf));
+                c.draw_text_center(px + cell / 2, py + 19, nbuf, ncol, 1);
+            }
+        }
+    }
+
+    // Right panel (x=159..312, y=24..180)
+    // Stage stepper pills (1.ROOT, 2.PHRASE, 3.JAM)
+    {
+        const char* stg_names[3] = {"1.ROOT", "2.PHRASE", "3.JAM"};
+        const int stg_x[3] = {159, 210, 265};
+        const int stg_w[3] = {48, 52, 47};
+        const uint32_t stg_c[3] = {kColGold, kColCyan, kColGreen};
+        int cur_s = static_cast<int>(slab.stage);
+        for (int s = 0; s < 3; ++s) {
+            bool act = (s == cur_s);
+            bool done = (s < cur_s);
+            uint32_t sc = act ? stg_c[s] : (done ? kColGreen : kColBorder);
+            c.fill_rect(stg_x[s], 24, stg_w[s], 16, act ? kColPanelHi : kColInset);
+            c.draw_rect(stg_x[s], 24, stg_w[s], 16, sc);
+            c.draw_text_center(stg_x[s] + stg_w[s] / 2, 29, stg_names[s], act ? sc : (done ? kColGreen : kColDim), 1);
+        }
+    }
+
+    // Current Chord card (x=159, y=44, w=153, h=38)
+    c.fill_rect(159, 44, 153, 38, kColPanel);
+    c.draw_rect(159, 44, 153, 38, kColBorder);
+    {
+        int bar = (cur_beat >= 0.0f) ? ((static_cast<int>(floorf_mq(cur_beat)) / 4) % 4) : 0;
+        int next_bar = (bar + 1) % 4;
+        const char* ch0 = (sm && sm->chords[bar][0]) ? sm->chords[bar] : "Dm9";
+        const char* ch1 = (sm && sm->chords[next_bar][0]) ? sm->chords[next_bar] : "G13";
+
+        c.draw_text(165, 48, "CHORD", kColDim, 1);
+        char btxt[12] = "BAR ";
+        str_append_int(btxt, sizeof(btxt), bar + 1);
+        str_append(btxt, sizeof(btxt), "/4");
+        c.draw_text_right(306, 48, btxt, kColCyan, 1);
+
+        char chline[28];
+        str_copy(chline, sizeof(chline), ch0);
+        str_append(chline, sizeof(chline), " -> ");
+        str_append(chline, sizeof(chline), ch1);
+        c.draw_text(165, 59, chline, kColText, 1, 22);
+
+        int b_in_bar = (cur_beat >= 0.0f) ? (static_cast<int>(floorf_mq(cur_beat)) % 4) : -1;
+        for (int b = 0; b < 4; ++b) {
+            int dx = 165 + b * 11;
+            bool act = (b == b_in_bar);
+            uint32_t dc = (b == 0) ? kColGold : kColCyan;
+            c.fill_rect(dx, 71, 8, 6, act ? dc : kColInset);
+            c.draw_rect(dx, 71, 8, 6, act ? dc : kColBorder);
+        }
+        char sname_short[16];
+        str_copy(sname_short, sizeof(sname_short), (sm && sm->scale_name[0]) ? sm->scale_name : "PENTATONIC");
+        c.draw_text_right(306, 70, sname_short, kColDim, 1);
+    }
+
+    // Legend & guidance box (x=159, y=86, w=153, h=64)
+    c.fill_rect(159, 86, 153, 64, kColPanel);
+    c.draw_rect(159, 86, 153, 64, kColBorder);
+    c.fill_rect(165, 91, 8, 8, kColGold);
+    c.draw_text(176, 92, "ROOT", kColGold, 1);
+    c.fill_rect(214, 91, 8, 8, kColCyan);
+    c.draw_text(225, 92, "5TH", kColCyan, 1);
+    c.draw_text_right(306, 92, "16LVL", kColDim, 1);
+
+    if (slab.feedback_timer > 0.0f && slab.feedback_msg[0]) {
+        c.draw_text_wrapped(165, 106, 22, 2, slab.feedback_msg, kColGold);
+    } else if (slab.stage == ScaleStage::Root) {
+        char rmsg[32] = "ROOT ON BEAT 1 (";
+        str_append_int(rmsg, sizeof(rmsg), slab.root_locks);
+        str_append(rmsg, sizeof(rmsg), "/4)");
+        c.draw_text(165, 106, rmsg, kColGold, 1, 22);
+        c.draw_text_wrapped(165, 119, 22, 2, "Anchor the groove with Root pads!", kColText);
+    } else if (slab.stage == ScaleStage::Phrase) {
+        c.draw_text(165, 106, "PLAY GUIDED PHRASE", kColCyan, 1, 22);
+        c.draw_text_wrapped(165, 119, 22, 2, "Follow lit green pads & cue bar!", kColText);
+    } else {
+        char jmsg[28] = "ANCHORED BARS: ";
+        str_append_int(jmsg, sizeof(jmsg), slab.jam_bars_grounded);
+        c.draw_text(165, 106, jmsg, kColGreen, 1, 22);
+        c.draw_text_wrapped(165, 119, 22, 2, "Improvise! WHEEL=Octave, R/5=Home", kColText);
+    }
+
+    // Score / Acc box (x=159, y=154, w=153, h=26)
+    c.fill_rect(159, 154, 153, 26, kColPanel);
+    c.draw_rect(159, 154, 153, 26, kColBorder);
+    {
+        c.draw_text(165, 158, "SCORE", kColDim, 1);
+        char sbuf[12];
+        fmt_uint(sbuf, sizeof(sbuf), st.score);
+        c.draw_text(165, 168, sbuf, kColGold, 1);
+
+        c.draw_text(220, 158, "COMBO", kColDim, 1);
+        char cbuf[10];
+        fmt_int(cbuf, sizeof(cbuf), st.combo);
+        c.draw_text(220, 168, cbuf, kColCyan, 1);
+
+        c.draw_text_right(306, 158, "ACC", kColDim, 1);
+        uint16_t judged = st.perfect_count + st.good_count + st.miss_count;
+        uint8_t acc = (judged > 0) ? Engine::compute_accuracy(st.perfect_count, st.good_count, judged) : 100;
+        char abuf[8];
+        fmt_int(abuf, sizeof(abuf), acc);
+        str_append(abuf, sizeof(abuf), "%");
+        c.draw_text_right(306, 168, abuf, (acc >= 85) ? kColGreen : kColAmber, 1);
+    }
+
+    // Bottom live bass/melody 8-slot step cue bar (8, 185, 304, 34)
+    c.fill_rect(8, 185, 304, 34, kColPanel);
+    c.draw_rect(8, 185, 304, 34, kColBorder);
+    {
+        int bar_idx = (loop_pos >= 0.0f) ? (static_cast<int>(floorf_mq(loop_pos)) / 4) : 0;
+        float bar0 = static_cast<float>(bar_idx * 4);
+        int cur_slot = (loop_pos >= 0.0f) ? (static_cast<int>(floorf_mq((loop_pos - bar0) * 2.0f)) % 8) : -1;
+        static const char* kBeatSub[8] = {"1", "+", "2", "+", "3", "+", "4", "+"};
+
+        for (int s = 0; s < 8; ++s) {
+            int sx = 15 + s * 37;
+            int sy = 190;
+            int sw = 34;
+            int sh = 24;
+            bool is_now = (s == cur_slot);
+
+            const NoteEvent* matched = nullptr;
+            if (slab.stage == ScaleStage::Phrase) {
+                float sb = bar0 + static_cast<float>(s) * 0.5f;
+                for (uint16_t i = 0; i < l.note_count; ++i) {
+                    if (fabsf_mq(l.notes[i].beat - sb) < 0.22f) {
+                        matched = &l.notes[i];
+                        break;
+                    }
+                }
+            }
+
+            bool slot_root = (slab.stage != ScaleStage::Phrase && s == 0);
+            bool slot_fifth = (slab.stage == ScaleStage::Jam && s == 4);
+            uint32_t sbg = is_now ? kColPanelHi : kColInset;
+            uint32_t sbr = kColBorder;
+            if (matched) {
+                if (matched->hit) sbr = kColGreen;
+                else if (matched->missed) sbr = kColRed;
+                else sbr = kColCyan;
+            } else if (slot_root) {
+                sbr = kColGold;
+            } else if (slot_fifth) {
+                sbr = kColCyan;
+            } else if (is_now) {
+                sbr = kColText;
+            }
+
+            c.fill_rect(sx, sy, sw, sh, sbg);
+            c.draw_rect(sx, sy, sw, sh, sbr);
+            c.draw_text_center(sx + sw / 2, sy + 3, kBeatSub[s], is_now ? kColText : kColDim, 1);
+
+            if (matched) {
+                int pad = clampi(matched->display_pad, 0, kNumPads - 1);
+                int semi = sm ? sm->semitones[pad] : pad;
+                char nbuf[10];
+                if (slab.show_degrees) {
+                    str_copy(nbuf, sizeof(nbuf), Engine::scale_degree_label(semi));
+                } else {
+                    Engine::format_scale_note((sm && sm->root_name[0]) ? sm->root_name : "D2",
+                                              semi + slab.octave_shift * 12, nbuf, sizeof(nbuf));
+                }
+                c.draw_text_center(sx + sw / 2, sy + 13, nbuf, sbr, 1);
+            } else if (slot_root) {
+                c.draw_text_center(sx + sw / 2, sy + 13, "R", kColGold, 1);
+            } else if (slot_fifth) {
+                c.draw_text_center(sx + sw / 2, sy + 13, "5", kColCyan, 1);
+            } else {
+                c.draw_text_center(sx + sw / 2, sy + 13, "-", kColDim, 1);
+            }
+        }
+    }
+
+    const char* b2_scale = (slab.stage == ScaleStage::Jam)
+        ? (slab.show_degrees ? "B2:NOTES" : "B2:DEGREES")
+        : (slab.demo_playing ? "B2:STOP DEMO" : "B2:HEAR DEMO");
+    c.draw_softkeys("B1:MAP",
+                    b2_scale,
+                    (slab.stage == ScaleStage::Jam) ? "B3:DONE!" : "B3:NEXT STAGE");
+}
+
 void draw_results(Canvas& c, const Engine& e) {
     const LessonDef& l = e.cartridge().lessons[e.selected_lesson()];
     const RunStats& st = e.stats();
@@ -1776,24 +2637,36 @@ void draw_results(Canvas& c, const Engine& e) {
     fmt_int(buf, sizeof(buf), st.miss_count);
     c.draw_text_right(290, 130, buf, kColText, 1);
 
-    c.fill_rect(18, 178, 284, 32, kColPanelHi);
-    c.draw_rect(18, 178, 284, 32, st.unlocked_next ? kColGreen : (st.new_best ? kColGold : kColBorder));
-    if (st.unlocked_next) {
-        c.draw_text_center(160, 190, "NEXT CHALLENGE UNLOCKED! PRESS B3", kColGreen, 1);
-    } else if (st.new_best) {
-        c.draw_text_center(160, 190, "NEW PERSONAL BEST SAVED!", kColGold, 1);
+    if (e.toast_timer() > 0.0f) {
+        draw_toast_banner(c, e);
     } else {
-        c.draw_text_center(160, 190, "TRY FEWER HINTS OR POSTURE LAB!", kColDim, 1);
+        c.fill_rect(18, 178, 284, 32, kColPanelHi);
+        c.draw_rect(18, 178, 284, 32, st.unlocked_next ? kColGreen : (st.new_best ? kColGold : kColBorder));
+        if (st.unlocked_next) {
+            c.draw_text_center(160, 190, "NEXT CHALLENGE UNLOCKED! PRESS B3", kColGreen, 1);
+        } else if (st.new_best) {
+            c.draw_text_center(160, 190, "NEW PERSONAL BEST SAVED!", kColGold, 1);
+        } else {
+            c.draw_text_center(160, 190, "TRY FEWER HINTS OR POSTURE LAB!", kColDim, 1);
+        }
     }
 
-    const char* b2 = (l.mode == LessonMode::EarEcho) ? "B2:LISTEN" : "B2:RETRY";
+    const char* b2 = "B2:RETRY";
+    if (l.mode == LessonMode::EarEcho) {
+        b2 = "B2:LISTEN";
+    } else if ((l.mode == LessonMode::LayerBuilder ||
+                l.mode == LessonMode::ChopLab ||
+                l.mode == LessonMode::ScaleLab) &&
+               !e.export_done_for_run()) {
+        b2 = "B2:EXPORT MPC";
+    }
     c.draw_softkeys("B1:LIST", b2, "B3:NEXT");
 }
 
 void draw_help(Canvas& c, const Engine& e) {
     c.fill_rect(0, 0, kScreenW, 22, kColHeader);
     c.fill_rect(0, 21, kScreenW, 1, kColBorder);
-    c.draw_text_center(160, 7, "MPC QUEST v0.4 GUIDE", kColCyan, 1);
+    c.draw_text_center(160, 7, "MPC QUEST v0.5 GUIDE", kColCyan, 1);
 
     char lline[48] = "PAD LAYOUT: ";
     str_append(lline, sizeof(lline), e.layout_name());
@@ -1830,7 +2703,8 @@ void draw_settings(Canvas& c, const Engine& e) {
     c.draw_rect(248, 4, 64, 13, kColBorder);
     c.draw_text_center(280, 7, "SHIFT+P16", kColAmber, 1);
 
-    const char* labels[8] = {
+    const char* labels[9] = {
+        "CARTRIDGE",
         "COLOR THEME",
         "FONT STYLE",
         "PAD LAYOUT",
@@ -1841,57 +2715,74 @@ void draw_settings(Canvas& c, const Engine& e) {
         "RESET PROGRESS",
     };
 
-    char vals[8][24];
-    str_copy(vals[0], sizeof(vals[0]), e.theme_name());
-    str_copy(vals[1], sizeof(vals[1]), e.font_name());
-    str_copy(vals[2], sizeof(vals[2]), e.layout_name());
-    str_copy(vals[3], sizeof(vals[3]), e.builder_strict_default() ? "STRICT RECIPE" : "FREE JAM");
-    str_copy(vals[4], sizeof(vals[4]), e.knob_blind_default() ? "BLIND EAR (S)" : "GUIDED (A)");
-    str_copy(vals[5], sizeof(vals[5]), "OPEN >");
+    char vals[9][32];
+    {
+        int ccnt = (e.cartridge_count() > 0) ? e.cartridge_count() : 1;
+        int cidx = (e.cartridge_count() > 0 && e.active_cartridge_index() >= 0) ? e.active_cartridge_index() : 0;
+        const char* ctitle = e.cartridge().title;
+        if ((!ctitle || !ctitle[0]) && e.cartridge_info(cidx)) ctitle = e.cartridge_info(cidx)->title;
+        if (!ctitle || !ctitle[0]) ctitle = "BUILTIN";
+        str_copy(vals[0], sizeof(vals[0]), "[");
+        str_append_int(vals[0], sizeof(vals[0]), cidx + 1);
+        str_append(vals[0], sizeof(vals[0]), "/");
+        str_append_int(vals[0], sizeof(vals[0]), ccnt);
+        str_append(vals[0], sizeof(vals[0]), "] ");
+        str_append(vals[0], sizeof(vals[0]), ctitle);
+        vals[0][26] = '\0';
+    }
+    str_copy(vals[1], sizeof(vals[1]), e.theme_name());
+    str_copy(vals[2], sizeof(vals[2]), e.font_name());
+    str_copy(vals[3], sizeof(vals[3]), e.layout_name());
+    str_copy(vals[4], sizeof(vals[4]), e.builder_strict_default() ? "STRICT RECIPE" : "FREE JAM");
+    str_copy(vals[5], sizeof(vals[5]), e.knob_blind_default() ? "BLIND EAR (S)" : "GUIDED (A)");
     str_copy(vals[6], sizeof(vals[6]), "OPEN >");
-    str_copy(vals[7], sizeof(vals[7]), e.settings_reset_confirm() ? "CONFIRM WIPE!" : "CLEAR SAVE");
+    str_copy(vals[7], sizeof(vals[7]), "OPEN >");
+    str_copy(vals[8], sizeof(vals[8]), e.settings_reset_confirm() ? "CONFIRM WIPE!" : "CLEAR SAVE");
 
     int cur = e.settings_cursor();
-    for (int i = 0; i < 8; ++i) {
-        int y = 26 + i * 24;
+    for (int i = 0; i < 9; ++i) {
+        int y = 24 + i * 22;
         bool active = (i == cur);
-        bool danger = (i == 7);
-        uint32_t accent = danger ? kColRed : (i == 6 ? kColAmber : kColCyan);
+        bool danger = (i == 8);
+        uint32_t accent = danger ? kColRed : (i == 7 ? kColAmber : kColCyan);
 
-        c.fill_rect(8, y, 304, 21, active ? kColPanelHi : kColPanel);
-        c.draw_rect(8, y, 304, 21, active ? accent : kColBorder);
+        c.fill_rect(8, y, 304, 19, active ? kColPanelHi : kColPanel);
+        c.draw_rect(8, y, 304, 19, active ? accent : kColBorder);
         if (active) {
-            c.fill_rect(8, y, 3, 21, accent);
+            c.fill_rect(8, y, 3, 19, accent);
         }
 
-        c.draw_text(16, y + 7, labels[i], active ? kColText : kColDim, 1);
+        c.draw_text(16, y + 6, labels[i], active ? kColText : kColDim, 1);
 
         // Live 5-swatch palette preview on COLOR THEME row
-        if (i == 0) {
+        if (i == 1) {
             const ThemePalette& tp = kThemes[static_cast<int>(e.theme())];
             uint32_t sw[5] = {tp.bg, tp.panel_hi, tp.cyan, tp.amber, tp.green};
             for (int s = 0; s < 5; ++s) {
                 int sx = 128 + s * 11;
-                c.fill_rect(sx, y + 6, 8, 9, sw[s]);
-                c.draw_rect(sx, y + 6, 8, 9, kColBorder);
+                c.fill_rect(sx, y + 5, 8, 9, sw[s]);
+                c.draw_rect(sx, y + 5, 8, 9, kColBorder);
             }
         }
 
         uint32_t vcol = danger ? (e.settings_reset_confirm() ? kColRed : kColDim)
                                : (active ? accent : kColText);
-        if (active && (i <= 4)) {
-            char pill[28] = "< ";
+        if (active && (i <= 5)) {
+            char pill[36] = "< ";
             str_append(pill, sizeof(pill), vals[i]);
             str_append(pill, sizeof(pill), " >");
-            c.draw_text_right(304, y + 7, pill, vcol, 1);
+            pill[30] = '\0';
+            c.draw_text_right(304, y + 6, pill, vcol, 1);
         } else {
-            c.draw_text_right(304, y + 7, vals[i], vcol, 1);
+            c.draw_text_right(304, y + 6, vals[i], vcol, 1);
         }
     }
 
-    const char* b3 = (cur == 7 && e.settings_reset_confirm())
-        ? "B3:WIPE NOW!"
-        : ((cur == 5 || cur == 6) ? "B3:OPEN" : "B3:CHANGE");
+    draw_toast_banner(c, e);
+
+    const char* b3 = (cur == 8)
+        ? (e.settings_reset_confirm() ? "B3:WIPE NOW!" : "B3:RESET")
+        : ((cur == 6 || cur == 7) ? "B3:OPEN" : "B3:CHANGE");
     c.draw_softkeys("B1:CLOSE", "B2:POWER MENU", b3);
 }
 
@@ -1983,6 +2874,8 @@ void draw_screen_by_id(Canvas& c, const Engine& engine, Screen scr) {
             else if (m == LessonMode::LayerBuilder) draw_layer_builder(c, engine);
             else if (m == LessonMode::ShortcutDojo) draw_shortcut_dojo(c, engine);
             else if (m == LessonMode::KnobLab) draw_knob_lab(c, engine);
+            else if (m == LessonMode::ChopLab) draw_chop_lab(c, engine);
+            else if (m == LessonMode::ScaleLab) draw_scale_lab(c, engine);
             else draw_highway(c, engine);
 
             if (engine.is_paused()) {

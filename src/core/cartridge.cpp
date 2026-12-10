@@ -179,6 +179,7 @@ LessonMode parse_lesson_mode(const char* s) {
     if (str_ieq(s, "shortcut_dojo")) return LessonMode::ShortcutDojo;
     if (str_ieq(s, "knob_lab")) return LessonMode::KnobLab;
     if (str_ieq(s, "chop_lab")) return LessonMode::ChopLab;
+    if (str_ieq(s, "scale_lab")) return LessonMode::ScaleLab;
     return LessonMode::BeatHighway;
 }
 
@@ -604,6 +605,226 @@ bool parse_knob_target_entry(JsonReader& r, Cartridge& out, LessonDef& lesson) {
     return true;
 }
 
+bool parse_chop_slice_entry(JsonReader& r, Cartridge& out, ChopLabMeta& meta) {
+    if (!r.consume('{')) return false;
+    ChopSliceDef sl;
+    mem_zero(&sl, sizeof(sl));
+    bool has_end = false;
+
+    if (!r.consume('}')) {
+        while (true) {
+            char key[24];
+            if (!r.parse_string(key, sizeof(key))) return false;
+            if (!r.consume(':')) return false;
+
+            if (str_eq(key, "label") || str_eq(key, "name")) {
+                if (!r.parse_string(sl.label, sizeof(sl.label))) return false;
+            } else if (str_eq(key, "target_ms") || str_eq(key, "start_ms")) {
+                double n = 0.0;
+                if (!r.parse_number(n)) return false;
+                sl.target_ms = clampf(static_cast<float>(n), 0.0f, 60000.0f);
+            } else if (str_eq(key, "end_ms")) {
+                double n = 0.0;
+                if (!r.parse_number(n)) return false;
+                sl.end_ms = clampf(static_cast<float>(n), 0.0f, 60000.0f);
+                has_end = true;
+            } else if (str_eq(key, "init_offset_ms") || str_eq(key, "offset_ms")) {
+                double n = 0.0;
+                if (!r.parse_number(n)) return false;
+                sl.init_offset_ms = clampf(static_cast<float>(n), -5000.0f, 5000.0f);
+            } else {
+                if (!r.skip_value()) return false;
+            }
+
+            if (r.consume('}')) break;
+            if (!r.consume(',')) return false;
+        }
+    }
+
+    if (!has_end || sl.end_ms <= sl.target_ms + 20.0f) {
+        sl.end_ms = sl.target_ms + 500.0f;
+    }
+    if (sl.label[0] == '\0') {
+        str_copy(sl.label, sizeof(sl.label), "CHOP ");
+        str_append_int(sl.label, sizeof(sl.label), meta.slice_count + 1);
+    }
+
+    if (meta.slice_count < 8 && out.chop_slice_count < kMaxChopSlices) {
+        out.chop_slices[out.chop_slice_count++] = sl;
+        meta.slice_count++;
+    }
+    return true;
+}
+
+bool parse_chop_object(JsonReader& r, Cartridge& out, LessonDef& lesson) {
+    if (out.chop_pool_count >= kMaxChopLessons) {
+        return r.skip_value();
+    }
+    if (!r.consume('{')) return false;
+
+    uint16_t chop_idx = out.chop_pool_count;
+    ChopLabMeta meta;
+    mem_zero(&meta, sizeof(meta));
+    meta.source_slot = 16;
+    meta.slice_offset = out.chop_slice_count;
+    meta.slice_count = 0;
+
+    if (!r.consume('}')) {
+        while (true) {
+            char key[24];
+            if (!r.parse_string(key, sizeof(key))) return false;
+            if (!r.consume(':')) return false;
+
+            if (str_eq(key, "source_slot") || str_eq(key, "slot")) {
+                double n = 16.0;
+                if (!r.parse_number(n)) return false;
+                meta.source_slot = static_cast<uint8_t>(clampi(static_cast<int>(n), 0, kTotalSampleSlots - 1));
+            } else if (str_eq(key, "slices")) {
+                if (!r.consume('[')) return false;
+                if (!r.consume(']')) {
+                    while (true) {
+                        if (!parse_chop_slice_entry(r, out, meta)) return false;
+                        if (r.consume(']')) break;
+                        if (!r.consume(',')) return false;
+                    }
+                }
+            } else {
+                if (!r.skip_value()) return false;
+            }
+
+            if (r.consume('}')) break;
+            if (!r.consume(',')) return false;
+        }
+    }
+
+    out.chop_pool[chop_idx] = meta;
+    out.chop_pool_count++;
+    lesson.sub_offset = chop_idx;
+    lesson.sub_count = meta.slice_count;
+    return true;
+}
+
+bool parse_pad_mask_array(JsonReader& r, uint16_t& mask_out) {
+    if (!r.consume('[')) return false;
+    mask_out = 0;
+    if (!r.consume(']')) {
+        while (true) {
+            double n = -1.0;
+            if (!r.parse_number(n)) return false;
+            int p = static_cast<int>(n);
+            if (p >= 0 && p < kNumPads) {
+                mask_out |= static_cast<uint16_t>(1u << p);
+            }
+            if (r.consume(']')) break;
+            if (!r.consume(',')) return false;
+        }
+    }
+    return true;
+}
+
+bool parse_scale_object(JsonReader& r, Cartridge& out, LessonDef& lesson) {
+    if (out.scale_pool_count >= kMaxScaleLessons) {
+        return r.skip_value();
+    }
+    if (!r.consume('{')) return false;
+
+    uint16_t scale_idx = out.scale_pool_count;
+    ScaleLabMeta sm;
+    mem_zero(&sm, sizeof(sm));
+    sm.base_slot = 16;
+    sm.scale_size = 7;
+    str_copy(sm.root_name, sizeof(sm.root_name), "C3");
+    str_copy(sm.scale_name, sizeof(sm.scale_name), "MINOR");
+
+    int semi_count = 0;
+    bool has_root_pads = false;
+    bool has_fifth_pads = false;
+
+    if (!r.consume('}')) {
+        while (true) {
+            char key[24];
+            if (!r.parse_string(key, sizeof(key))) return false;
+            if (!r.consume(':')) return false;
+
+            if (str_eq(key, "base_slot") || str_eq(key, "slot")) {
+                double n = 16.0;
+                if (!r.parse_number(n)) return false;
+                sm.base_slot = static_cast<uint8_t>(clampi(static_cast<int>(n), 0, kTotalSampleSlots - 1));
+            } else if (str_eq(key, "scale_name") || str_eq(key, "name")) {
+                if (!r.parse_string(sm.scale_name, sizeof(sm.scale_name))) return false;
+            } else if (str_eq(key, "root_name") || str_eq(key, "root")) {
+                if (!r.parse_string(sm.root_name, sizeof(sm.root_name))) return false;
+            } else if (str_eq(key, "scale_size") || str_eq(key, "size")) {
+                double n = 7.0;
+                if (!r.parse_number(n)) return false;
+                sm.scale_size = static_cast<uint8_t>(clampi(static_cast<int>(n), 1, kNumPads));
+            } else if (str_eq(key, "monophonic") || str_eq(key, "mono")) {
+                bool b = false;
+                if (!r.parse_bool(b)) return false;
+                sm.monophonic = b;
+            } else if (str_eq(key, "semitones")) {
+                if (!r.consume('[')) return false;
+                if (!r.consume(']')) {
+                    while (true) {
+                        double n = 0.0;
+                        if (!r.parse_number(n)) return false;
+                        if (semi_count < kNumPads) {
+                            sm.semitones[semi_count++] = static_cast<int8_t>(clampi(static_cast<int>(n), -36, 36));
+                        }
+                        if (r.consume(']')) break;
+                        if (!r.consume(',')) return false;
+                    }
+                }
+            } else if (str_eq(key, "root_pads")) {
+                if (!parse_pad_mask_array(r, sm.root_mask)) return false;
+                has_root_pads = true;
+            } else if (str_eq(key, "fifth_pads")) {
+                if (!parse_pad_mask_array(r, sm.fifth_mask)) return false;
+                has_fifth_pads = true;
+            } else if (str_eq(key, "chords")) {
+                if (!r.consume('[')) return false;
+                int cidx = 0;
+                if (!r.consume(']')) {
+                    while (true) {
+                        if (cidx < 4) {
+                            if (!r.parse_string(sm.chords[cidx], sizeof(sm.chords[cidx]))) return false;
+                            ++cidx;
+                        } else {
+                            if (!r.parse_string(nullptr, 0)) return false;
+                        }
+                        if (r.consume(']')) break;
+                        if (!r.consume(',')) return false;
+                    }
+                }
+            } else {
+                if (!r.skip_value()) return false;
+            }
+
+            if (r.consume('}')) break;
+            if (!r.consume(',')) return false;
+        }
+    }
+
+    if (!has_root_pads && semi_count > 0) {
+        for (int i = 0; i < semi_count; ++i) {
+            int pc = ((static_cast<int>(sm.semitones[i]) % 12) + 12) % 12;
+            if (pc == 0) sm.root_mask |= static_cast<uint16_t>(1u << i);
+        }
+    }
+    if (!has_fifth_pads && semi_count > 0) {
+        for (int i = 0; i < semi_count; ++i) {
+            int pc = ((static_cast<int>(sm.semitones[i]) % 12) + 12) % 12;
+            if (pc == 7) sm.fifth_mask |= static_cast<uint16_t>(1u << i);
+        }
+    }
+
+    out.scale_pool[scale_idx] = sm;
+    out.scale_pool_count++;
+    lesson.sub_offset = scale_idx;
+    lesson.sub_count = 3;
+    return true;
+}
+
 bool parse_lesson_entry(JsonReader& r, Cartridge& out) {
     if (out.lesson_count >= kMaxLessons) {
         return r.skip_value();
@@ -696,6 +917,10 @@ bool parse_lesson_entry(JsonReader& r, Cartridge& out) {
                         if (!r.consume(',')) return false;
                     }
                 }
+            } else if (str_eq(key, "chop")) {
+                if (!parse_chop_object(r, out, lesson)) return false;
+            } else if (str_eq(key, "scale")) {
+                if (!parse_scale_object(r, out, lesson)) return false;
             } else {
                 if (!r.skip_value()) return false;
             }
@@ -841,6 +1066,52 @@ bool parse_cartridge_json(const char* json, size_t len, Cartridge& out) {
     }
 
     return out.lesson_count > 0;
+}
+
+bool parse_cartridge_header_json(const char* json, size_t len, CartridgeInfo& out) {
+    mem_zero(&out, sizeof(out));
+    if (!json || len == 0) return false;
+    str_copy(out.id, sizeof(out.id), "custom-cartridge");
+    str_copy(out.title, sizeof(out.title), "MPC QUEST PACK");
+    str_copy(out.author, sizeof(out.author), "Community");
+
+    JsonReader r(json, len);
+    if (!r.consume('{')) return false;
+    if (!r.consume('}')) {
+        while (true) {
+            char key[32];
+            if (!r.parse_string(key, sizeof(key))) return false;
+            if (!r.consume(':')) return false;
+
+            if (str_eq(key, "id")) {
+                if (!r.parse_string(out.id, sizeof(out.id))) return false;
+            } else if (str_eq(key, "title")) {
+                if (!r.parse_string(out.title, sizeof(out.title))) return false;
+            } else if (str_eq(key, "author")) {
+                if (!r.parse_string(out.author, sizeof(out.author))) return false;
+            } else if (str_eq(key, "lessons")) {
+                if (!r.consume('[')) return false;
+                int cnt = 0;
+                if (!r.consume(']')) {
+                    while (true) {
+                        if (!r.skip_value()) return false;
+                        if (cnt < kMaxLessons) ++cnt;
+                        if (r.consume(']')) break;
+                        if (!r.consume(',')) return false;
+                    }
+                }
+                out.lesson_count = static_cast<uint8_t>(cnt);
+            } else {
+                if (!r.skip_value()) return false;
+            }
+
+            if (r.consume('}')) break;
+            if (!r.consume(',')) return false;
+        }
+    }
+
+    out.loaded_ok = (out.lesson_count > 0);
+    return out.loaded_ok;
 }
 
 void load_builtin_cartridge(Cartridge& out) {
@@ -1097,13 +1368,13 @@ bool parse_save_json(const char* json, size_t len, SaveData& out) {
                                 if (!r.consume(',')) return false;
                             }
                         }
-                        if (idx < kMaxLessons) out.lessons[idx] = lp;
+                        if (idx < kMaxSaveLessons) out.lessons[idx] = lp;
                         ++idx;
                         if (r.consume(']')) break;
                         if (!r.consume(',')) return false;
                     }
                 }
-                parsed_arr_count = clampi(idx, 0, kMaxLessons);
+                parsed_arr_count = clampi(idx, 0, kMaxSaveLessons);
             } else {
                 if (!r.skip_value()) return false;
             }
@@ -1120,7 +1391,7 @@ bool parse_save_json(const char* json, size_t len, SaveData& out) {
         }
         out.lesson_count = static_cast<uint8_t>(cnt);
     } else if (has_lesson_count) {
-        out.lesson_count = static_cast<uint8_t>(clampi(json_lesson_count, 0, kMaxLessons));
+        out.lesson_count = static_cast<uint8_t>(clampi(json_lesson_count, 0, kMaxSaveLessons));
     }
     return true;
 }
@@ -1129,9 +1400,9 @@ size_t serialize_save_json(const SaveData& save, char* out, size_t cap) {
     if (!out || cap == 0) return 0;
     out[0] = '\0';
 
-    int cnt = clampi(static_cast<int>(save.lesson_count), 0, kMaxLessons);
+    int cnt = clampi(static_cast<int>(save.lesson_count), 0, kMaxSaveLessons);
     if (cnt == 0) {
-        for (int i = kMaxLessons - 1; i >= 0; --i) {
+        for (int i = kMaxSaveLessons - 1; i >= 0; --i) {
             if (save.lessons[i].id[0] != '\0' || save.lessons[i].best_score > 0 ||
                 save.lessons[i].best_accuracy > 0 || save.lessons[i].best_rank != Rank::None ||
                 save.lessons[i].clears > 0) {

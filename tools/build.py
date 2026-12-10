@@ -11,13 +11,14 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 
 CORE_SRCS = [
     ROOT / "src/core/audio.cpp",
     ROOT / "src/core/cartridge.cpp",
     ROOT / "src/core/renderer.cpp",
     ROOT / "src/core/engine.cpp",
+    ROOT / "src/core/exporter.cpp",
 ]
 
 MPC_SRCS = [
@@ -107,6 +108,42 @@ def build_web() -> None:
     print(f"Built Browser Simulator WASM: {wasm_out} ({wasm_out.stat().st_size / 1024:.1f} KB)")
 
 
+def is_hidden_rel(rel: Path) -> bool:
+    return any(part.startswith(".") for part in rel.parts)
+
+
+def package_sd_zip(bin_out: Path) -> Path:
+    """Create SD-card ready ZIP archive (supports standalone 1.4.0.8 & MP Selector Standard v1)."""
+    dist = ROOT / "dist"
+    dist.mkdir(exist_ok=True)
+    zip_path = dist / f"MPC-Quest-v{VERSION}-mpc14.zip"
+    with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.write(ROOT / "packaging/autorun.sh", "autorun.sh")
+        zf.write(ROOT / "packaging/autorun/mpselector.txt", "autorun/mpselector.txt")
+        zf.write(ROOT / "packaging/autorun/start.sh", "autorun/start.sh")
+        if (ROOT / "packaging/autorun/cover.rgb565").is_file():
+            zf.write(ROOT / "packaging/autorun/cover.rgb565", "autorun/cover.rgb565")
+        zf.write(bin_out, "autorun/mpc-quest")
+
+        # Bundle index.json and all cartridge subdirectories under MPC-Quest/cartridges/
+        cart_root = ROOT / "cartridges"
+        index_json = cart_root / "index.json"
+        if index_json.is_file():
+            zf.write(index_json, "MPC-Quest/cartridges/index.json")
+
+        for cart_dir in sorted(cart_root.iterdir()):
+            if not cart_dir.is_dir() or cart_dir.name.startswith("."):
+                continue
+            for p in sorted(cart_dir.rglob("*")):
+                if p.is_file():
+                    rel = p.relative_to(cart_root)
+                    if not is_hidden_rel(rel):
+                        zf.write(p, f"MPC-Quest/cartridges/{rel.as_posix()}")
+
+    print(f"Packaged SD card release: {zip_path} ({zip_path.stat().st_size / 1024:.1f} KB)")
+    return zip_path
+
+
 def build_mpc() -> None:
     zig = find_zig_cmd()
     dist = ROOT / "dist"
@@ -135,25 +172,7 @@ def build_mpc() -> None:
         ]
     )
     print(f"Built MPC Sample ARM64 binary: {bin_out} ({bin_out.stat().st_size / 1024:.1f} KB)")
-
-    # Create SD-card ready ZIP archive (supports standalone 1.4.0.8 & MP Selector Standard v1)
-    zip_path = dist / f"MPC-Quest-v{VERSION}-mpc14.zip"
-    with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        zf.write(ROOT / "packaging/autorun.sh", "autorun.sh")
-        zf.write(ROOT / "packaging/autorun/mpselector.txt", "autorun/mpselector.txt")
-        zf.write(ROOT / "packaging/autorun/start.sh", "autorun/start.sh")
-        if (ROOT / "packaging/autorun/cover.rgb565").is_file():
-            zf.write(ROOT / "packaging/autorun/cover.rgb565", "autorun/cover.rgb565")
-        zf.write(bin_out, "autorun/mpc-quest")
-
-        # Bundle starter cartridge under MPC-Quest/cartridges/
-        cart_root = ROOT / "cartridges"
-        for p in sorted(cart_root.rglob("*")):
-            if p.is_file():
-                rel = p.relative_to(cart_root)
-                zf.write(p, f"MPC-Quest/cartridges/{rel.as_posix()}")
-
-    print(f"Packaged SD card release: {zip_path} ({zip_path.stat().st_size / 1024:.1f} KB)")
+    package_sd_zip(bin_out)
 
 
 def serve_web(port: int = 8080) -> None:

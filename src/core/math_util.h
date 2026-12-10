@@ -67,6 +67,12 @@ inline float tanhf_mq(float x) {
     return (e2 - 1.0f) / (e2 + 1.0f);
 }
 
+inline float semitones_to_rate(float semitones) {
+    // 2^(s/12) = exp(s * ln(2)/12), accurate to < 0.001 cents across +-36 st
+    float s = clampf(semitones, -36.0f, 36.0f);
+    return expf_mq(s * 0.0577622650466621f);
+}
+
 inline void mem_zero(void* dst, size_t n) {
     uint8_t* p = static_cast<uint8_t*>(dst);
     for (size_t i = 0; i < n; ++i) p[i] = 0;

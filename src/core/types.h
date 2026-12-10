@@ -15,10 +15,16 @@ constexpr int kTotalSampleSlots = kNumPads + kNumBackingSlots; // 0..15 pads, 16
 constexpr int kNumLanes = 4;
 constexpr int kNumRows = 4;
 constexpr int kMaxLessons = 24;
+constexpr int kMaxSaveLessons = 192; // 8 cartridges * 24 lessons
+constexpr int kMaxCartridges = 8;
 constexpr int kMaxNotes = 512;
 constexpr int kMaxBackingNotes = 256;
 constexpr int kMaxDojoPool = 128;
 constexpr int kMaxKnobPool = 64;
+constexpr int kMaxChopLessons = 8;
+constexpr int kMaxChopSlices = 64;
+constexpr int kMaxScaleLessons = 8;
+constexpr int kPeakBins = 256;
 constexpr int kMaxVoices = 24;
 constexpr int kSeqSteps = 32; // 2 bars of 16th notes
 constexpr int kSeqLayers = 4;
@@ -45,14 +51,16 @@ constexpr Rgb kRowColors[kNumRows] = {
     {0x55, 0xFF, 0x44}, // Row 3 (Pads 13-16): Lime
 };
 
-// 6 distinct colors for the 6-Mode Challenge Hub (Pads 1-6)
-constexpr Rgb kHubColors[6] = {
+// 8 distinct colors for the 8-Mode Challenge Hub (Pads 1-8)
+constexpr Rgb kHubColors[8] = {
     {0x00, 0xE5, 0xFF}, // 0 Beat Highway: Cyan
     {0xFF, 0xAA, 0x00}, // 1 Ear Detective: Amber
     {0xFF, 0x33, 0xCC}, // 2 Beat Builder: Magenta
     {0x55, 0xFF, 0x44}, // 3 Posture Lab: Lime
     {0xB0, 0x66, 0xFF}, // 4 Shortcut Dojo: Electric Violet
     {0x00, 0xFF, 0xB8}, // 5 Knob & Filter Lab: Mint Teal
+    {0xFF, 0x4E, 0x42}, // 6 Chop Lab: Coral Red
+    {0x2E, 0x88, 0xFF}, // 7 16-Levels Scale Lab: Cobalt Blue
 };
 
 // Beat Builder locked per-instrument colors (100% identical on screen row & physical pad LED!)
@@ -86,7 +94,7 @@ enum class PadLayout : uint8_t {
     Mirrored = 1, // Quest for Groove two-hand symmetric
 };
 
-// 6-Mode Challenge Hub (all unlocked Day 1)
+// 8-Mode Challenge Hub (all unlocked Day 1)
 enum class ChallengeHub : uint8_t {
     BeatHighway = 0,
     EarDetective = 1,
@@ -94,7 +102,9 @@ enum class ChallengeHub : uint8_t {
     PostureLab = 3,
     ShortcutDojo = 4,
     KnobLab = 5,
-    Count = 6,
+    ChopLab = 6,
+    ScaleLab = 7,
+    Count = 8,
 };
 
 enum class Button : uint8_t {
@@ -168,6 +178,7 @@ enum class LessonMode : uint8_t {
     ShortcutDojo,
     KnobLab,
     ChopLab,
+    ScaleLab,
 };
 
 enum class HitGrade : uint8_t {
@@ -231,6 +242,58 @@ enum class EarPhase : uint8_t {
 enum class BuilderPhase : uint8_t {
     Recording = 0,
     MuteJam = 1,
+};
+
+enum class ChopPhase : uint8_t {
+    Snipe = 0, // Part A: Transient Sniper
+    Flip = 1,  // Part B: Guided Flip Highway
+    Jam = 2,   // Part B+: Free Chop Jam
+};
+
+enum class ScaleStage : uint8_t {
+    Root = 0,   // Stage 1: Find the Root on Beat 1
+    Phrase = 1, // Stage 2: Guided Bass/Melody Phrase
+    Jam = 2,    // Stage 3: Free In-Key Jam
+};
+
+struct WaveformPeaks {
+    int8_t min_val[kPeakBins]; // [-127, 127]
+    int8_t max_val[kPeakBins]; // [-127, 127]
+    bool valid;
+};
+
+struct ChopSliceDef {
+    float target_ms;
+    float end_ms;
+    float init_offset_ms;
+    char label[12];
+};
+
+struct ChopLabMeta {
+    uint8_t source_slot;
+    uint8_t slice_count;
+    uint16_t slice_offset;
+};
+
+struct ScaleLabMeta {
+    uint8_t base_slot;
+    uint8_t scale_size;
+    int8_t semitones[kNumPads];
+    uint16_t root_mask;
+    uint16_t fifth_mask;
+    bool monophonic;
+    char scale_name[20];
+    char root_name[6];
+    char chords[4][10]; // Bar 0..3 chord display labels
+};
+
+struct CartridgeInfo {
+    char id[48];
+    char title[48];
+    char author[36];
+    char slug[64];
+    uint8_t lesson_count;
+    bool loaded_ok;
 };
 
 struct PadDef {
@@ -320,6 +383,12 @@ struct Cartridge {
     ShortcutStep dojo_pool[kMaxDojoPool];
     uint16_t knob_pool_count;
     KnobTarget knob_pool[kMaxKnobPool];
+    uint16_t chop_pool_count;
+    ChopLabMeta chop_pool[kMaxChopLessons];
+    uint16_t chop_slice_count;
+    ChopSliceDef chop_slices[kMaxChopSlices];
+    uint16_t scale_pool_count;
+    ScaleLabMeta scale_pool[kMaxScaleLessons];
 };
 
 struct LessonProgress {
@@ -339,7 +408,7 @@ struct SaveData {
     uint8_t theme;          // 0..5 UiTheme
     uint8_t font;           // 0..2 UiFont
     uint8_t lesson_count;
-    LessonProgress lessons[kMaxLessons];
+    LessonProgress lessons[kMaxSaveLessons];
 };
 
 struct RunStats {
@@ -416,6 +485,38 @@ struct KnobLabState {
     bool hooked[3];
     float feedback_timer;
     char feedback_msg[36];
+};
+
+struct ChopLabState {
+    ChopPhase phase;
+    uint8_t cur_slice;        // 0..slice_count-1 in Part A
+    uint8_t slice_count;
+    uint8_t source_slot;
+    float marker_ms[8];       // Player's placed/scrubbed start ms per slice
+    float end_ms[8];          // Slice end ms
+    uint8_t slice_grade[8];   // 0=unplaced, 1=sloppy, 2=good, 3=perfect
+    bool ab_sloppy_mode;      // B2 toggles A (Clean/Yours) vs B (Sloppy reference)
+    bool demo_flip;           // B2 in Part B toggles Demo Flip playback
+    float preview_timer;      // sweeps playhead cursor on zoomed waveform
+    float preview_start_ms;
+    float preview_len_ms;
+    float feedback_timer;
+    char feedback_msg[40];
+};
+
+struct ScaleLabState {
+    ScaleStage stage;
+    bool show_degrees;        // 16 LEVELS toggles Scale Degrees vs Note Names
+    bool chord_guide;         // B2 toggles Chord Tone / Demo guide
+    int8_t octave_shift;      // -1, 0, +1 via Data Wheel in Stage 3 Jam
+    uint8_t root_locks;       // Stage 1: count of clean Beat-1 root locks (0..4)
+    uint8_t jam_bars_grounded;// Stage 3: bars anchored on Root/5th
+    int last_grounded_bar;
+    int last_pressed_pad;
+    float last_press_timer;
+    bool demo_playing;        // B2 Hear Demo in Stage 1/2
+    float feedback_timer;
+    char feedback_msg[40];
 };
 
 } // namespace mq

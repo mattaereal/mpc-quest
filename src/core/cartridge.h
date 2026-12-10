@@ -8,6 +8,9 @@ namespace mq {
 // Parse a cartridge.json buffer into `out`. Returns true if at least 1 valid lesson was parsed.
 bool parse_cartridge_json(const char* json, size_t len, Cartridge& out);
 
+// Lightweight header-only scan for multi-cartridge discovery (never touches Cartridge pools).
+bool parse_cartridge_header_json(const char* json, size_t len, CartridgeInfo& out);
+
 // Load a built-in fallback starter cartridge (used if no external cartridge.json is loaded).
 void load_builtin_cartridge(Cartridge& out);
 

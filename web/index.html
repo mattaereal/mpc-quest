@@ -10,10 +10,16 @@
   <header class="topbar">
     <div class="brand">
       <span class="badge">MPC QUEST OS</span>
-      <span class="subtitle">v0.4.0 Browser Simulator (exact C++17 core via WASM)</span>
+      <span class="subtitle">v0.5.0 Browser Simulator (exact C++17 core via WASM)</span>
     </div>
     <div class="toolbar">
       <button id="btn-audio" class="tool-btn accent">Enable Audio</button>
+      <label class="cart-picker" for="cart-select">
+        <span class="cart-label">Cartridge</span>
+        <select id="cart-select" class="tool-select" aria-label="Select Cartridge">
+          <option value="0">01-day-one-beats</option>
+        </select>
+      </label>
       <button id="btn-layout" class="tool-btn">Layout: Standard</button>
       <label class="tool-btn" for="cart-file">Load cartridge.json</label>
       <input id="cart-file" type="file" accept=".json" hidden>

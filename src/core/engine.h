@@ -13,8 +13,35 @@ public:
     void skip_boot();
 
     bool load_cartridge_json(const char* json, size_t len);
+    bool prepare_cartridge_json(const char* json, size_t len);
+    void commit_prepared_cartridge();
     bool load_pad_wav(int slot, const uint8_t* data, size_t size);
     void finalize_kit_audio();
+
+    // Multi-cartridge registry & host switch signaling
+    void clear_cartridge_registry();
+    bool register_cartridge_info(const CartridgeInfo& info);
+    void set_active_cartridge_index(int idx);
+    int cartridge_count() const { return cart_reg_count_; }
+    int active_cartridge_index() const { return active_cart_idx_; }
+    const CartridgeInfo* cartridge_info(int idx) const {
+        return (idx >= 0 && idx < cart_reg_count_) ? &cart_reg_[idx] : nullptr;
+    }
+    int requested_cartridge_idx() const { return requested_cart_idx_; }
+    void clear_cartridge_request() { requested_cart_idx_ = -1; }
+    void request_cartridge_switch(int idx);
+
+    // Phase 5 Sandbox Export signaling & non-blocking toast
+    bool export_requested() const { return export_requested_; }
+    void clear_export_request() { export_requested_ = false; }
+    bool consume_export_request() { bool r = export_requested_; export_requested_ = false; return r; }
+    void notify_export_complete(bool ok, const char* path_label);
+    bool export_done_for_run() const { return export_done_for_run_; }
+    float toast_timer() const { return toast_timer_; }
+    bool toast_is_error() const { return toast_is_error_; }
+    const char* toast_line1() const { return toast_line1_; }
+    const char* toast_line2() const { return toast_line2_; }
+    void show_toast(const char* line1, const char* line2, bool is_error = false, float duration = 3.0f);
 
     bool load_save_json(const char* json, size_t len);
     size_t export_save_json(char* out, size_t cap) const;
@@ -45,6 +72,8 @@ public:
     const EarState& ear() const { return ear_; }
     const DojoState& dojo() const { return dojo_; }
     const KnobLabState& knob_lab() const { return klab_; }
+    const ChopLabState& chop_lab() const { return clab_; }
+    const ScaleLabState& scale_lab() const { return slab_; }
 
     void get_pad_leds_127(uint8_t out_rgb[kNumPads][3]) const;
     void get_pad_leds_255(uint8_t out_rgb[kNumPads][3]) const;
@@ -130,6 +159,8 @@ public:
     static uint8_t compute_accuracy(uint16_t perfect, uint16_t good, uint16_t total);
     static const char* button_short_name(Button btn);
     static const char* fx_param_name(KnobFxParam fx);
+    static void format_scale_note(const char* root_name, int semitones, char* out, size_t cap);
+    static const char* scale_degree_label(int semitones);
 
 private:
     static float clampf_inline(float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); }
@@ -146,12 +177,18 @@ private:
     void update_playing_layer_builder(float dt);
     void update_playing_dojo(float dt);
     void update_playing_knob_lab(float dt);
+    void update_playing_chop_lab(float dt);
+    void update_playing_scale_lab(float dt);
     void update_posture_lab(float dt);
     void update_leds();
     void handle_pad_hit_highway(int physical_pad, uint8_t velocity);
     void handle_pad_hit_ear_detective(int physical_pad, uint8_t velocity);
     void handle_pad_hit_layer_builder(int physical_pad, uint8_t velocity);
+    void handle_pad_hit_chop_lab(int physical_pad, uint8_t velocity);
+    void handle_pad_hit_scale_lab(int physical_pad, uint8_t velocity);
     void handle_dojo_input(Button btn, int physical_pad);
+    void trigger_chop_slice(int slice_idx, uint8_t velocity, bool sloppy_preview);
+    void trigger_scale_pad(int pad, uint8_t velocity, bool extra_oct);
     void trigger_dojo_payoff(uint8_t payoff_fx);
     void init_knob_stage(uint16_t stage_idx);
     void apply_knob_lab_fx(bool use_target_preview);
@@ -181,6 +218,24 @@ private:
     EarState ear_;
     DojoState dojo_;
     KnobLabState klab_;
+    ChopLabState clab_;
+    ScaleLabState slab_;
+
+    CartridgeInfo cart_reg_[kMaxCartridges];
+    int cart_reg_count_;
+    int active_cart_idx_;
+    int requested_cart_idx_;
+
+    bool export_requested_;
+    bool export_done_for_run_;
+    float toast_timer_;
+    bool toast_is_error_;
+    char toast_line1_[52];
+    char toast_line2_[52];
+
+    uint32_t stage_base_score_;
+    uint16_t stage_base_combo_;
+    uint16_t stage_base_max_combo_;
 
     Screen screen_;
     Screen prev_screen_;

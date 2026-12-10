@@ -39,10 +39,13 @@ inline float xorshift_noise(uint32_t& state) {
 
 void AudioEngine::init() {
     mem_zero(slots_, sizeof(slots_));
+    mem_zero(slot_peaks_, sizeof(slot_peaks_));
     mem_zero(voices_, sizeof(voices_));
     pool_used_ = 0;
     q_head_.store_relaxed(0);
     q_tail_.store_relaxed(0);
+    quiesce_seq_.store_relaxed(0);
+    quiesce_ack_.store_relaxed(0);
     master_vol_.store(0.85f);
     reset_fx();
     sm_lpf_ = 1.0f;
@@ -69,10 +72,71 @@ void AudioEngine::reset_fx() {
 void AudioEngine::reset_samples() {
     for (int i = 0; i < kMaxVoices; ++i) voices_[i].active = false;
     mem_zero(slots_, sizeof(slots_));
+    mem_zero(slot_peaks_, sizeof(slot_peaks_));
     pool_used_ = 0;
     svf_lp_ic1_l_ = svf_lp_ic2_l_ = svf_lp_ic1_r_ = svf_lp_ic2_r_ = 0.0f;
     svf_hp_ic1_l_ = svf_hp_ic2_l_ = svf_hp_ic1_r_ = svf_hp_ic2_r_ = 0.0f;
     generate_click_samples();
+}
+
+void AudioEngine::compute_peaks_for_slot(int slot) {
+    if (slot < 0 || slot >= kTotalSampleSlots) return;
+    WaveformPeaks& pk = slot_peaks_[slot];
+    mem_zero(&pk, sizeof(pk));
+    const SampleSlot& ss = slots_[slot];
+    if (!ss.loaded || ss.length == 0) return;
+
+    for (int b = 0; b < kPeakBins; ++b) {
+        uint32_t f0 = static_cast<uint32_t>((static_cast<uint64_t>(b) * ss.length) / kPeakBins);
+        uint32_t f1 = static_cast<uint32_t>((static_cast<uint64_t>(b + 1) * ss.length) / kPeakBins);
+        if (f1 <= f0) f1 = f0 + 1;
+        if (f1 > ss.length) f1 = ss.length;
+        int lo = 0;
+        int hi = 0;
+        for (uint32_t f = f0; f < f1; ++f) {
+            int v = static_cast<int>(sample_pool_[ss.offset + f]) >> 8;
+            if (v < -127) v = -127;
+            if (v > 127) v = 127;
+            if (v < lo) lo = v;
+            if (v > hi) hi = v;
+        }
+        pk.min_val[b] = static_cast<int8_t>(lo);
+        pk.max_val[b] = static_cast<int8_t>(hi);
+    }
+    pk.valid = true;
+}
+
+uint32_t AudioEngine::find_zero_crossing(int slot, uint32_t frame, int search_radius) const {
+    if (slot < 0 || slot >= kTotalSampleSlots) return frame;
+    const SampleSlot& ss = slots_[slot];
+    if (!ss.loaded || ss.length < 2) return frame;
+    if (frame >= ss.length) frame = ss.length - 1;
+
+    uint32_t best = frame;
+    int best_dist = search_radius + 1;
+    int best_amp = 32768;
+
+    int lo = static_cast<int>(frame) - search_radius;
+    int hi = static_cast<int>(frame) + search_radius;
+    if (lo < 1) lo = 1;
+    if (hi >= static_cast<int>(ss.length)) hi = static_cast<int>(ss.length) - 1;
+
+    for (int f = lo; f <= hi; ++f) {
+        int s_prev = sample_pool_[ss.offset + static_cast<uint32_t>(f - 1)];
+        int s_cur = sample_pool_[ss.offset + static_cast<uint32_t>(f)];
+        int dist = f - static_cast<int>(frame);
+        if (dist < 0) dist = -dist;
+        int amp = (s_cur < 0) ? -s_cur : s_cur;
+        bool crossed = (s_prev <= 0 && s_cur >= 0) || (s_prev >= 0 && s_cur <= 0);
+        if (crossed) {
+            if (dist < best_dist || (dist == best_dist && amp < best_amp)) {
+                best_dist = dist;
+                best_amp = amp;
+                best = static_cast<uint32_t>(f);
+            }
+        }
+    }
+    return best;
 }
 
 void AudioEngine::generate_click_samples() {
@@ -201,6 +265,7 @@ bool AudioEngine::load_wav(int slot, const uint8_t* data, size_t size) {
     slots_[slot].offset = start;
     slots_[slot].length = dst_frames;
     slots_[slot].loaded = true;
+    compute_peaks_for_slot(slot);
     return true;
 }
 
@@ -331,6 +396,7 @@ void AudioEngine::generate_synth_sample(int slot, SynthVoiceType type) {
     slots_[slot].offset = start;
     slots_[slot].length = len;
     slots_[slot].loaded = true;
+    compute_peaks_for_slot(slot);
 }
 
 void AudioEngine::ensure_synth_fallbacks(const PadDef pads[kTotalSampleSlots]) {
@@ -340,6 +406,11 @@ void AudioEngine::ensure_synth_fallbacks(const PadDef pads[kTotalSampleSlots]) {
 }
 
 void AudioEngine::trigger_pad(int slot, float velocity_0_1, float pad_gain, float pan, int8_t choke_group) {
+    trigger_pad_ex(slot, velocity_0_1, pad_gain, pan, choke_group, 1.0f, 0, 0, false);
+}
+
+void AudioEngine::trigger_pad_ex(int slot, float velocity_0_1, float pad_gain, float pan, int8_t choke_group,
+                                 float playback_rate, uint32_t start_frame, uint32_t end_frame, bool declick) {
     if (slot < 0 || slot >= kTotalSampleSlots) return;
     uint32_t h = q_head_.load_relaxed();
     uint32_t next = (h + 1u) & kQueueMask;
@@ -348,9 +419,13 @@ void AudioEngine::trigger_pad(int slot, float velocity_0_1, float pad_gain, floa
     TriggerCmd cmd;
     cmd.kind = 0;
     cmd.slot = static_cast<uint8_t>(slot);
+    cmd.choke_group = choke_group;
+    cmd.declick = declick ? 1 : 0;
     cmd.gain = clampf(velocity_0_1, 0.12f, 1.0f) * clampf(pad_gain, 0.0f, 2.0f);
     cmd.pan = clampf(pan, -1.0f, 1.0f);
-    cmd.choke_group = choke_group;
+    cmd.playback_rate = clampf(playback_rate, 0.125f, 8.0f);
+    cmd.start_frame = start_frame;
+    cmd.end_frame = end_frame;
     queue_[h] = cmd;
     q_head_.store_release(next);
 }
@@ -363,9 +438,13 @@ void AudioEngine::trigger_click(bool accent, float gain) {
     TriggerCmd cmd;
     cmd.kind = 1;
     cmd.slot = accent ? 1 : 0;
+    cmd.choke_group = -1;
+    cmd.declick = 0;
     cmd.gain = clampf(gain, 0.0f, 1.5f);
     cmd.pan = 0.0f;
-    cmd.choke_group = -1;
+    cmd.playback_rate = 1.0f;
+    cmd.start_frame = 0;
+    cmd.end_frame = 0;
     queue_[h] = cmd;
     q_head_.store_release(next);
 }
@@ -409,35 +488,81 @@ void AudioEngine::drain_triggers() {
         }
         if (!slot || slot->length == 0) continue;
 
+        uint32_t sf = (cmd.kind == 0) ? cmd.start_frame : 0u;
+        uint32_t ef = (cmd.kind == 0 && cmd.end_frame > 0 && cmd.end_frame <= slot->length)
+            ? cmd.end_frame : slot->length;
+        if (sf >= ef) continue;
+        uint32_t reg_len = ef - sf;
+        float rate = (cmd.kind == 0) ? clampf(cmd.playback_rate, 0.125f, 8.0f) : 1.0f;
+
         if (cmd.kind == 0 && cmd.choke_group >= 0) {
             for (int i = 0; i < kMaxVoices; ++i) {
-                if (voices_[i].active && voices_[i].choke_group == cmd.choke_group) voices_[i].active = false;
+                if (voices_[i].active && voices_[i].choke_group == cmd.choke_group) {
+                    if (voices_[i].rel_src_frames > 0.0f) {
+                        uint32_t fade_end = voices_[i].pos_int + static_cast<uint32_t>(132.0f * voices_[i].playback_rate);
+                        if (fade_end < voices_[i].end_frame) voices_[i].end_frame = fade_end;
+                        voices_[i].choke_group = -1;
+                    } else {
+                        voices_[i].active = false;
+                    }
+                }
             }
         }
 
         int chosen = -1;
-        uint32_t max_pos = 0;
+        uint32_t max_played = 0;
         for (int i = 0; i < kMaxVoices; ++i) {
             if (!voices_[i].active) { chosen = i; break; }
-            if (voices_[i].pos >= max_pos) { max_pos = voices_[i].pos; chosen = i; }
+            if (voices_[i].frames_played >= max_played) { max_played = voices_[i].frames_played; chosen = i; }
         }
         if (chosen < 0) chosen = 0;
 
         float angle = (cmd.pan + 1.0f) * 0.25f * kPi;
-        voices_[chosen].active = true;
-        voices_[chosen].slot = cmd.slot;
-        voices_[chosen].choke_group = (cmd.kind == 0) ? cmd.choke_group : -1;
-        voices_[chosen].offset = slot->offset;
-        voices_[chosen].length = slot->length;
-        voices_[chosen].pos = 0;
-        voices_[chosen].gain_l = cmd.gain * cosf_mq(angle) * 1.25f;
-        voices_[chosen].gain_r = cmd.gain * sinf_mq(angle) * 1.25f;
+        Voice& vc = voices_[chosen];
+        vc.active = true;
+        vc.slot = cmd.slot;
+        vc.choke_group = (cmd.kind == 0) ? cmd.choke_group : -1;
+        vc.offset = slot->offset;
+        vc.end_frame = ef;
+        vc.pos_int = sf;
+        vc.frames_played = 0;
+        vc.pos_frac = 0.0f;
+        vc.playback_rate = rate;
+        vc.gain_l = cmd.gain * cosf_mq(angle) * 1.25f;
+        vc.gain_r = cmd.gain * sinf_mq(angle) * 1.25f;
+        if (cmd.kind == 0 && cmd.declick != 0) {
+            constexpr uint16_t kDeclickFrames = 132; // ~3 ms at 44.1 kHz
+            uint32_t max_half_out = static_cast<uint32_t>(static_cast<float>(reg_len) / (2.0f * rate));
+            vc.atk_frames = (kDeclickFrames <= max_half_out)
+                ? kDeclickFrames : static_cast<uint16_t>(max_half_out);
+            vc.inv_atk_frames = (vc.atk_frames > 0) ? (1.0f / static_cast<float>(vc.atk_frames)) : 0.0f;
+            vc.rel_src_frames = clampf(static_cast<float>(kDeclickFrames) * rate, 0.0f, static_cast<float>(reg_len) * 0.5f);
+            vc.inv_rel_src_frames = (vc.rel_src_frames > 1.0f) ? (1.0f / vc.rel_src_frames) : 0.0f;
+        } else {
+            vc.atk_frames = 0;
+            vc.inv_atk_frames = 0.0f;
+            vc.rel_src_frames = 0.0f;
+            vc.inv_rel_src_frames = 0.0f;
+        }
     }
 
     q_tail_.store_release(t);
 }
 
 void AudioEngine::render(float* out_l, float* out_r, int frames) {
+    uint32_t seq = quiesce_seq_.load_acquire();
+    if ((seq & 1u) != 0u) {
+        for (int v = 0; v < kMaxVoices; ++v) voices_[v].active = false;
+        q_tail_.store_release(q_head_.load_acquire());
+        for (int i = 0; i < frames; ++i) {
+            out_l[i] = 0.0f;
+            out_r[i] = 0.0f;
+        }
+        quiesce_ack_.store_release(seq);
+        return;
+    }
+    quiesce_ack_.store_relaxed(seq);
+
     drain_triggers();
 
     float vol = master_vol_.load();
@@ -464,11 +589,31 @@ void AudioEngine::render(float* out_l, float* out_r, int frames) {
         for (int v = 0; v < kMaxVoices; ++v) {
             Voice& vc = voices_[v];
             if (!vc.active) continue;
-            float s = static_cast<float>(sample_pool_[vc.offset + vc.pos]) * (1.0f / 32768.0f);
+            uint32_t i0 = vc.pos_int;
+            uint32_t i1 = (i0 + 1u < vc.end_frame) ? (i0 + 1u) : i0;
+            float s0 = static_cast<float>(sample_pool_[vc.offset + i0]);
+            float s1 = static_cast<float>(sample_pool_[vc.offset + i1]);
+            float s = (s0 + (s1 - s0) * vc.pos_frac) * (1.0f / 32768.0f);
+
+            if (vc.atk_frames > 0 && vc.frames_played < vc.atk_frames) {
+                s *= static_cast<float>(vc.frames_played) * vc.inv_atk_frames;
+            }
+            if (vc.rel_src_frames > 0.0f) {
+                float rem = static_cast<float>(vc.end_frame - i0) - vc.pos_frac;
+                if (rem < vc.rel_src_frames) {
+                    s *= clampf(rem * vc.inv_rel_src_frames, 0.0f, 1.0f);
+                }
+            }
+
             mix_l += s * vc.gain_l;
             mix_r += s * vc.gain_r;
-            vc.pos++;
-            if (vc.pos >= vc.length) vc.active = false;
+            vc.frames_played++;
+
+            float next_frac = vc.pos_frac + vc.playback_rate;
+            uint32_t adv = static_cast<uint32_t>(next_frac);
+            vc.pos_int += adv;
+            vc.pos_frac = next_frac - static_cast<float>(adv);
+            if (vc.pos_int >= vc.end_frame) vc.active = false;
         }
 
         // 1. Smoothed Cytomic Low-Pass SVF (musical headroom for high resonance)

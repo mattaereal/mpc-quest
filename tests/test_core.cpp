@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "../src/core/engine.h"
+#include "../src/core/exporter.h"
 #include "../src/core/math_util.h"
 
 #include <math.h>
@@ -141,21 +142,25 @@ int test_cartridge_22_lessons_zero_hard_locks() {
     free(json);
 
     const mq::Cartridge& cart = eng.cartridge();
-    CHECK(cart.lesson_count == 22);
+    CHECK(cart.lesson_count == 24);
     CHECK(cart.dojo_pool_count > 0);
     CHECK(cart.knob_pool_count > 0);
+    CHECK(cart.chop_pool_count > 0);
+    CHECK(cart.scale_pool_count > 0);
 
     // Zero hard locks: every single lesson is unlocked Day 1!
     for (int i = 0; i < cart.lesson_count; ++i) {
         CHECK(eng.is_lesson_unlocked(i));
     }
 
-    const mq::ChallengeHub hubs[5] = {
+    const mq::ChallengeHub hubs[7] = {
         mq::ChallengeHub::BeatHighway,
         mq::ChallengeHub::EarDetective,
         mq::ChallengeHub::BeatBuilder,
         mq::ChallengeHub::ShortcutDojo,
         mq::ChallengeHub::KnobLab,
+        mq::ChallengeHub::ChopLab,
+        mq::ChallengeHub::ScaleLab,
     };
     for (mq::ChallengeHub h : hubs) {
         eng.on_pad(static_cast<int>(h), 100, true);
@@ -163,7 +168,7 @@ int test_cartridge_22_lessons_zero_hard_locks() {
         eng.on_button(mq::Button::B1, true);
     }
 
-    puts("[PASS] cartridge.json 22 lessons loaded with zero hard locks");
+    puts("[PASS] cartridge.json 24 lessons loaded across all hubs with zero hard locks");
     return 0;
 }
 
@@ -732,14 +737,19 @@ int test_settings_themes_fonts_and_power_confirmation() {
     eng.on_button(mq::Button::Shift, false);
     CHECK(eng.screen() == mq::Screen::Settings);
 
+    // Row 0 = CARTRIDGE, Row 1 = COLOR THEME, Row 2 = FONT STYLE
+    CHECK(eng.settings_cursor() == 0);
+    eng.on_encoder(1); // Row 1 = Theme
+    CHECK(eng.settings_cursor() == 1);
+
     // Cycle all 6 themes and 3 fonts live & render each cleanly
     for (int t = 0; t < static_cast<int>(mq::UiTheme::Count); ++t) {
         eng.render_frame(fb);
-        eng.on_button(mq::Button::B3, true); // Row 0 = Theme
+        eng.on_button(mq::Button::B3, true); // Row 1 = Theme
     }
     eng.set_theme(mq::UiTheme::VintageLcd);
-    eng.on_encoder(1); // Row 1 = Font
-    CHECK(eng.settings_cursor() == 1);
+    eng.on_encoder(1); // Row 2 = Font
+    CHECK(eng.settings_cursor() == 2);
     for (int f = 0; f < static_cast<int>(mq::UiFont::Count); ++f) {
         eng.render_frame(fb);
         eng.on_button(mq::Button::B3, true);
@@ -799,6 +809,479 @@ int test_settings_themes_fonts_and_power_confirmation() {
     return 0;
 }
 
+void load_cartridge_wavs_from_dir(mq::Engine& eng, const char* dir) {
+    char wpath[512];
+    for (int s = 0; s < mq::kTotalSampleSlots; ++s) {
+        const char* rel = eng.cartridge().pads[s].sample_path;
+        if (!rel || !rel[0]) continue;
+        snprintf(wpath, sizeof(wpath), "%s/%s", dir, rel);
+        uint8_t* wbuf = nullptr;
+        size_t wlen = 0;
+        if (read_all(wpath, &wbuf, &wlen)) {
+            eng.load_pad_wav(s, wbuf, wlen);
+            free(wbuf);
+        }
+    }
+    eng.finalize_kit_audio();
+}
+
+int test_chop_lab_sniper_and_flip_highway() {
+    static mq::Engine eng;
+    static uint32_t fb[mq::kScreenW * mq::kScreenH];
+    eng.init();
+    eng.skip_boot();
+
+    uint8_t* json = nullptr;
+    size_t jlen = 0;
+    CHECK(read_all("cartridges/02-chop-and-melody/cartridge.json", &json, &jlen));
+    CHECK(eng.load_cartridge_json(reinterpret_cast<const char*>(json), jlen));
+    free(json);
+    load_cartridge_wavs_from_dir(eng, "cartridges/02-chop-and-melody");
+
+    // Enter Chop Lab hub via Pad 7 (index 6)
+    eng.on_pad(6, 100, true);
+    CHECK(eng.active_hub() == mq::ChallengeHub::ChopLab);
+    CHECK(eng.screen() == mq::Screen::CampaignMap);
+    CHECK(eng.hub_lesson_count() >= 1);
+    eng.render_frame(fb);
+
+    // Enter LessonIntro & render
+    eng.on_button(mq::Button::B3, true);
+    CHECK(eng.screen() == mq::Screen::LessonIntro);
+    eng.render_frame(fb);
+
+    // Start Chop Lab -> Part A (ChopPhase::Snipe)
+    eng.on_button(mq::Button::B3, true);
+    CHECK(eng.screen() == mq::Screen::Playing);
+    CHECK(eng.chop_lab().phase == mq::ChopPhase::Snipe);
+    int sc = eng.chop_lab().slice_count;
+    CHECK(sc >= 4 && sc <= 8);
+
+    // Verify backing_peaks populated & bounded for O(W) waveform rendering
+    const mq::WaveformPeaks* pk = eng.audio().backing_peaks(eng.chop_lab().source_slot);
+    CHECK(pk != nullptr && pk->valid);
+    for (int b = 0; b < mq::kPeakBins; ++b) {
+        CHECK(pk->min_val[b] <= pk->max_val[b]);
+        CHECK(pk->min_val[b] >= -127 && pk->max_val[b] <= 127);
+    }
+
+    // Preview slice 0 via Pad 1 -> sweeping playhead timer starts
+    eng.on_pad(0, 110, true);
+    CHECK(eng.chop_lab().preview_timer > 0.0f);
+    eng.tick(0.02f);
+    eng.render_frame(fb);
+
+    // Test A/B Compare toggle (B2) and light themes
+    bool ab_before = eng.chop_lab().ab_sloppy_mode;
+    eng.on_button(mq::Button::B2, true);
+    CHECK(eng.chop_lab().ab_sloppy_mode != ab_before);
+    eng.set_theme(mq::UiTheme::StudioDay);
+    eng.render_frame(fb);
+    eng.set_theme(mq::UiTheme::VintageLcd);
+    eng.render_frame(fb);
+    eng.set_theme(mq::UiTheme::NightDeck);
+    eng.on_button(mq::Button::B2, true);
+    CHECK(eng.chop_lab().ab_sloppy_mode == ab_before);
+
+    // Test Shift + Wheel scrubbing moves larger step than unshifted Wheel
+    float m0 = eng.chop_lab().marker_ms[0];
+    eng.on_encoder(1);
+    float step_small = fabsf(eng.chop_lab().marker_ms[0] - m0);
+    CHECK(step_small > 0.1f);
+    float m1 = eng.chop_lab().marker_ms[0];
+    eng.on_button(mq::Button::Shift, true);
+    eng.on_encoder(1);
+    eng.on_button(mq::Button::Shift, false);
+    float step_big = fabsf(eng.chop_lab().marker_ms[0] - m1);
+    CHECK(step_big >= step_small);
+
+    // Scrub each slice toward its target zero-crossing and lock with B3
+    const mq::Cartridge& cart = eng.cartridge();
+    const mq::LessonDef& l = cart.lessons[eng.selected_lesson()];
+    CHECK(l.mode == mq::LessonMode::ChopLab);
+    CHECK(l.sub_offset < cart.chop_pool_count);
+    const mq::ChopLabMeta& cm = cart.chop_pool[l.sub_offset];
+
+    for (int s = 0; s < sc; ++s) {
+        CHECK(eng.chop_lab().cur_slice == s);
+        float tgt = cart.chop_slices[cm.slice_offset + s].target_ms;
+
+        // Probe scrub direction
+        float p0 = eng.chop_lab().marker_ms[s];
+        eng.on_encoder(1);
+        float p1 = eng.chop_lab().marker_ms[s];
+        int pos_dir = (p1 >= p0) ? 1 : -1;
+
+        for (int it = 0; it < 400; ++it) {
+            float err = tgt - eng.chop_lab().marker_ms[s];
+            if (fabsf(err) <= 3.0f) break;
+            if (fabsf(err) >= 12.0f) {
+                eng.on_button(mq::Button::Shift, true);
+                eng.on_encoder((err > 0.0f) ? pos_dir : -pos_dir);
+                eng.on_button(mq::Button::Shift, false);
+            } else {
+                eng.on_encoder((err > 0.0f) ? pos_dir : -pos_dir);
+            }
+        }
+        eng.render_frame(fb);
+        eng.on_button(mq::Button::B3, true); // Lock slice!
+    }
+
+    // Locking all slices advances into Part B (ChopPhase::Flip)
+    CHECK(eng.chop_lab().phase == mq::ChopPhase::Flip);
+    eng.render_frame(fb);
+
+    // Toggle Demo Flip (B2) on and off
+    eng.on_button(mq::Button::B2, true);
+    CHECK(eng.chop_lab().demo_flip);
+    eng.render_frame(fb);
+    eng.on_button(mq::Button::B2, true);
+    CHECK(!eng.chop_lab().demo_flip);
+
+    // Verify zero stray-hit penalty when tapping active chop pads freely in Part B
+    uint16_t stray_before = eng.stats().stray_hits;
+    eng.on_pad(0, 110, true);
+    CHECK(eng.stats().stray_hits == stray_before);
+
+    // Play through Flip Highway notes
+    bool trig[mq::kMaxNotes] = {};
+    for (int step = 0; step < 4000 && eng.screen() == mq::Screen::Playing && eng.chop_lab().phase == mq::ChopPhase::Flip; ++step) {
+        eng.tick(0.01f);
+        for (uint16_t i = 0; i < l.note_count; ++i) {
+            if (!trig[i] && eng.song_beat() >= l.notes[i].beat) {
+                trig[i] = true;
+                eng.on_pad(l.notes[i].display_pad, 115, true);
+            }
+        }
+        if ((step % 50) == 0) eng.render_frame(fb);
+    }
+
+    if (eng.screen() == mq::Screen::Playing && eng.chop_lab().phase == mq::ChopPhase::Flip) {
+        eng.on_button(mq::Button::B3, true); // Enter Free Jam
+    }
+    if (eng.screen() == mq::Screen::Playing && eng.chop_lab().phase == mq::ChopPhase::Jam) {
+        eng.on_pad(1, 112, true);
+        eng.tick(0.05f);
+        eng.render_frame(fb);
+        eng.on_button(mq::Button::B3, true); // Done!
+    }
+    CHECK(eng.screen() == mq::Screen::Results);
+    eng.render_frame(fb);
+
+    puts("[PASS] Chop Lab Transient Sniper, zero-cross peaks & Part B Flip Highway");
+    return 0;
+}
+
+int test_scale_lab_16_levels_pitch_and_stages() {
+    // 1. Direct AudioEngine fractional pitch-shift verification
+    {
+        static mq::AudioEngine audio;
+        static mq::Cartridge cart;
+        audio.init();
+        mq::load_builtin_cartridge(cart);
+        audio.ensure_synth_fallbacks(cart.pads);
+
+        float r_oct_up = mq::semitones_to_rate(12.0f);
+        float r_oct_dn = mq::semitones_to_rate(-12.0f);
+        float r_fifth = mq::semitones_to_rate(7.0f);
+        CHECK(fabsf(r_oct_up - 2.0f) < 0.01f);
+        CHECK(fabsf(r_oct_dn - 0.5f) < 0.01f);
+        CHECK(fabsf(r_fifth - 1.4983f) < 0.01f);
+
+        float out_l[256], out_r[256];
+        double energy_5th = 0.0;
+        audio.trigger_pad_ex(16, 1.0f, 1.0f, 0.0f, 3, r_fifth, 0, 0, true);
+        for (int blk = 0; blk < 4; ++blk) {
+            audio.render(out_l, out_r, 256);
+            for (int i = 0; i < 256; ++i) {
+                CHECK(isfinite(out_l[i]) && isfinite(out_r[i]));
+                CHECK(fabsf(out_l[i]) <= 1.0f && fabsf(out_r[i]) <= 1.0f);
+                energy_5th += static_cast<double>(out_l[i]) * out_l[i];
+            }
+        }
+        CHECK(energy_5th > 0.01);
+
+        double energy_dn = 0.0;
+        audio.trigger_pad_ex(16, 1.0f, 1.0f, 0.0f, 3, r_oct_dn, 0, 0, true);
+        for (int blk = 0; blk < 4; ++blk) {
+            audio.render(out_l, out_r, 256);
+            for (int i = 0; i < 256; ++i) {
+                CHECK(isfinite(out_l[i]) && isfinite(out_r[i]));
+                CHECK(fabsf(out_l[i]) <= 1.0f && fabsf(out_r[i]) <= 1.0f);
+                energy_dn += static_cast<double>(out_l[i]) * out_l[i];
+            }
+        }
+        CHECK(energy_dn > 0.01);
+    }
+
+    // 2. Note & scale degree label formatting
+    {
+        char nbuf[16] = {};
+        mq::Engine::format_scale_note("D", 0, nbuf, sizeof(nbuf));
+        CHECK(nbuf[0] == 'D');
+        mq::Engine::format_scale_note("D", 7, nbuf, sizeof(nbuf));
+        CHECK(nbuf[0] == 'A');
+        const char* d0 = mq::Engine::scale_degree_label(0);
+        const char* d7 = mq::Engine::scale_degree_label(7);
+        CHECK(d0 != nullptr && d0[0] != '\0');
+        CHECK(d7 != nullptr && d7[0] != '\0');
+    }
+
+    // 3. Full 3-stage Scale Lab flow
+    static mq::Engine eng;
+    static uint32_t fb[mq::kScreenW * mq::kScreenH];
+    eng.init();
+    eng.skip_boot();
+
+    uint8_t* json = nullptr;
+    size_t jlen = 0;
+    CHECK(read_all("cartridges/02-chop-and-melody/cartridge.json", &json, &jlen));
+    CHECK(eng.load_cartridge_json(reinterpret_cast<const char*>(json), jlen));
+    free(json);
+    load_cartridge_wavs_from_dir(eng, "cartridges/02-chop-and-melody");
+
+    // Enter Scale Lab hub via Pad 8 (index 7)
+    eng.on_pad(7, 100, true);
+    CHECK(eng.active_hub() == mq::ChallengeHub::ScaleLab);
+    CHECK(eng.screen() == mq::Screen::CampaignMap);
+    CHECK(eng.hub_lesson_count() >= 1);
+
+    eng.on_button(mq::Button::B3, true); // LessonIntro
+    CHECK(eng.screen() == mq::Screen::LessonIntro);
+    eng.render_frame(fb);
+    eng.on_button(mq::Button::B3, true); // Playing (Stage 1: Root)
+    CHECK(eng.screen() == mq::Screen::Playing);
+    CHECK(eng.scale_lab().stage == mq::ScaleStage::Root);
+
+    const mq::Cartridge& cart = eng.cartridge();
+    const mq::LessonDef& l = cart.lessons[eng.selected_lesson()];
+    CHECK(l.mode == mq::LessonMode::ScaleLab);
+    CHECK(l.sub_offset < cart.scale_pool_count);
+    const mq::ScaleLabMeta& sm = cart.scale_pool[l.sub_offset];
+
+    int root_pad = 0;
+    for (int p = 0; p < mq::kNumPads; ++p) {
+        if (sm.root_mask & (1u << p)) { root_pad = p; break; }
+    }
+
+    // 16 LEVELS button toggles degrees/notes display
+    bool deg0 = eng.scale_lab().show_degrees;
+    eng.on_button(mq::Button::SixteenLevels, true);
+    CHECK(eng.scale_lab().show_degrees != deg0);
+    eng.render_frame(fb);
+    eng.on_button(mq::Button::SixteenLevels, true);
+
+    // Stage 1: Root Anchor on Beat 1
+    int last_bar_tapped = -1;
+    for (int step = 0; step < 2500 && eng.screen() == mq::Screen::Playing && eng.scale_lab().stage == mq::ScaleStage::Root; ++step) {
+        eng.tick(0.01f);
+        float b = eng.song_beat();
+        if (b >= 0.0f) {
+            int bar = static_cast<int>(floorf(b / 4.0f));
+            float in_bar = b - static_cast<float>(bar * 4);
+            if (bar != last_bar_tapped && in_bar < 0.15f) {
+                last_bar_tapped = bar;
+                eng.on_pad(root_pad, 115, true);
+            }
+        }
+        if (eng.scale_lab().root_locks >= 1 && step > 400) break;
+    }
+    CHECK(eng.scale_lab().root_locks >= 1);
+
+    if (eng.scale_lab().stage == mq::ScaleStage::Root) {
+        eng.on_button(mq::Button::B3, true); // Advance to Stage 2: Phrase
+    }
+    CHECK(eng.scale_lab().stage == mq::ScaleStage::Phrase);
+    eng.on_button(mq::Button::B2, true); // Toggle Hear Demo
+    eng.render_frame(fb);
+    if (eng.scale_lab().demo_playing) {
+        eng.on_button(mq::Button::B2, true);
+    }
+
+    // Play a few phrase notes / advance to Stage 3: Jam
+    for (int step = 0; step < 400 && eng.screen() == mq::Screen::Playing && eng.scale_lab().stage == mq::ScaleStage::Phrase; ++step) {
+        eng.tick(0.01f);
+        for (uint16_t i = 0; i < l.note_count; ++i) {
+            if (fabsf(eng.song_beat() - l.notes[i].beat) < 0.05f) {
+                eng.on_pad(l.notes[i].display_pad, 115, true);
+            }
+        }
+    }
+    if (eng.scale_lab().stage == mq::ScaleStage::Phrase) {
+        eng.on_button(mq::Button::B3, true); // Advance to Stage 3: Jam
+    }
+    CHECK(eng.scale_lab().stage == mq::ScaleStage::Jam);
+
+    // Stage 3 Jam: Data Wheel shifts octave -1..+1, StudioDay theme renders cleanly
+    eng.on_encoder(1);
+    CHECK(eng.scale_lab().octave_shift == 1);
+    eng.on_encoder(-1);
+    CHECK(eng.scale_lab().octave_shift == 0);
+    eng.on_encoder(-1);
+    CHECK(eng.scale_lab().octave_shift == -1);
+    eng.on_pad(root_pad, 115, true);
+    eng.tick(0.05f);
+    eng.set_theme(mq::UiTheme::StudioDay);
+    eng.render_frame(fb);
+    eng.set_theme(mq::UiTheme::NightDeck);
+
+    // Finish Jam -> Results
+    eng.on_button(mq::Button::B3, true);
+    CHECK(eng.screen() == mq::Screen::Results);
+
+    puts("[PASS] 16-Levels Scale Lab pitch-shift, Root->Phrase->Jam & octave shift");
+    return 0;
+}
+
+int test_sandbox_wav_xpm_export_and_multi_cartridge() {
+    // 1. Slug sanitizer
+    {
+        char slug[32] = {};
+        mq::sanitize_export_slug("My Cool Beat! v1.2", slug, sizeof(slug));
+        CHECK(strcmp(slug, "My_Cool_Beat_v1_2") == 0);
+        mq::sanitize_export_slug("!!!", slug, sizeof(slug));
+        CHECK(strcmp(slug, "mpc_quest_beat") == 0);
+    }
+
+    // 2. Multi-cartridge header discovery + registry + race-free switch
+    static mq::Engine eng;
+    static uint32_t fb[mq::kScreenW * mq::kScreenH];
+    eng.init();
+    eng.skip_boot();
+
+    uint8_t* j1 = nullptr; size_t l1 = 0;
+    uint8_t* j2 = nullptr; size_t l2 = 0;
+    CHECK(read_all("cartridges/01-day-one-beats/cartridge.json", &j1, &l1));
+    CHECK(read_all("cartridges/02-chop-and-melody/cartridge.json", &j2, &l2));
+
+    mq::CartridgeInfo ci1 = {}, ci2 = {};
+    CHECK(mq::parse_cartridge_header_json(reinterpret_cast<const char*>(j1), l1, ci1));
+    CHECK(mq::parse_cartridge_header_json(reinterpret_cast<const char*>(j2), l2, ci2));
+    snprintf(ci1.slug, sizeof(ci1.slug), "01-day-one-beats");
+    snprintf(ci2.slug, sizeof(ci2.slug), "02-chop-and-melody");
+    ci1.loaded_ok = true;
+    ci2.loaded_ok = true;
+    CHECK(ci1.lesson_count >= 20);
+    CHECK(ci2.lesson_count >= 2);
+
+    eng.clear_cartridge_registry();
+    CHECK(eng.register_cartridge_info(ci1));
+    CHECK(eng.register_cartridge_info(ci2));
+    CHECK(eng.cartridge_count() == 2);
+    CHECK(eng.load_cartridge_json(reinterpret_cast<const char*>(j1), l1));
+    eng.set_active_cartridge_index(0);
+    eng.finalize_kit_audio();
+
+    // Open Settings Row 0 (CARTRIDGE) and request switch to Cartridge 1
+    eng.on_button(mq::Button::Shift, true);
+    eng.on_pad(15, 110, true);
+    eng.on_button(mq::Button::Shift, false);
+    CHECK(eng.screen() == mq::Screen::Settings);
+    CHECK(eng.settings_cursor() == 0);
+    eng.render_frame(fb);
+    eng.on_button(mq::Button::B3, true); // Request next cartridge
+    CHECK(eng.requested_cartridge_idx() == 1);
+    eng.clear_cartridge_request();
+
+    // Perform race-free audio quiesce reload handshake
+    CHECK(eng.prepare_cartridge_json(reinterpret_cast<const char*>(j2), l2));
+    eng.audio().begin_sample_reload();
+    float ql[64], qr[64];
+    eng.audio().render(ql, qr, 64);
+    CHECK(eng.audio().is_quiesced());
+    eng.commit_prepared_cartridge();
+    load_cartridge_wavs_from_dir(eng, "cartridges/02-chop-and-melody");
+    eng.audio().end_sample_reload();
+    eng.set_active_cartridge_index(1);
+    eng.show_toast("CARTRIDGE LOADED", eng.cartridge().title, false, 2.5f);
+    CHECK(strcmp(eng.cartridge().id, ci2.id) == 0);
+    eng.render_frame(fb);
+    eng.on_button(mq::Button::B1, true); // Back to ModeSelect
+    CHECK(eng.screen() == mq::Screen::ModeSelect);
+    eng.render_frame(fb);
+
+    // 3. Export Drum/Chop WAV + XPM & ScaleLab Keygroup XPM
+    static uint8_t wav_buf[2560u * 1024u];
+    char xpm_buf[16384];
+
+    // Enter Chop Lab, finish to Results, and verify export_project_wav / slice / Drum XPM
+    eng.on_pad(6, 100, true);
+    eng.on_button(mq::Button::B3, true);
+    eng.on_button(mq::Button::B3, true);
+    int sc = eng.chop_lab().slice_count;
+    for (int s = 0; s < sc; ++s) eng.on_button(mq::Button::B3, true); // Lock slices -> Flip
+    eng.on_button(mq::Button::B3, true); // Jam
+    eng.on_button(mq::Button::B3, true); // Results
+    CHECK(eng.screen() == mq::Screen::Results);
+
+    size_t mix_sz = mq::export_project_wav(eng, 2, wav_buf, sizeof(wav_buf));
+    CHECK(mix_sz > 44);
+    CHECK(memcmp(wav_buf, "RIFF", 4) == 0 && memcmp(wav_buf + 8, "WAVE", 4) == 0);
+    size_t slice_sz = mq::export_slice_or_pad_wav(eng, 0, true, wav_buf, sizeof(wav_buf));
+    CHECK(slice_sz > 44);
+    CHECK(memcmp(wav_buf, "RIFF", 4) == 0 && memcmp(wav_buf + 8, "WAVE", 4) == 0);
+    size_t dxpm_sz = mq::export_project_xpm(eng, "chop_export", xpm_buf, sizeof(xpm_buf));
+    CHECK(dxpm_sz > 100);
+    CHECK(strstr(xpm_buf, "<MPCVObject>") != nullptr);
+    CHECK(strstr(xpm_buf, "type=\"Drum\"") != nullptr);
+    CHECK(strstr(xpm_buf, "chop_export_chop_1") != nullptr);
+
+    // B2 on Results requests MPC export; notify_export_complete displays toast
+    CHECK(!eng.export_done_for_run());
+    eng.on_button(mq::Button::B2, true);
+    CHECK(eng.consume_export_request());
+    eng.notify_export_complete(true, "sandbox/chop_001");
+    CHECK(eng.export_done_for_run());
+    CHECK(eng.toast_timer() > 0.0f);
+    eng.render_frame(fb);
+
+    // Return to ModeSelect, enter Scale Lab, finish to Results, and verify Keygroup XPM + pad WAV
+    eng.on_button(mq::Button::B1, true);
+    eng.on_button(mq::Button::B1, true);
+    eng.on_pad(7, 100, true);
+    eng.on_button(mq::Button::B3, true); // Intro
+    eng.on_button(mq::Button::B3, true); // Root
+    eng.on_button(mq::Button::B3, true); // Phrase
+    eng.on_button(mq::Button::B3, true); // Jam
+    eng.on_button(mq::Button::B3, true); // Results
+    CHECK(eng.screen() == mq::Screen::Results);
+
+    size_t pad_sz = mq::export_slice_or_pad_wav(eng, 0, false, wav_buf, sizeof(wav_buf));
+    CHECK(pad_sz > 44);
+    size_t kxpm_sz = mq::export_project_xpm(eng, "scale_bass", xpm_buf, sizeof(xpm_buf));
+    CHECK(kxpm_sz > 100);
+    CHECK(strstr(xpm_buf, "type=\"Keygroup\"") != nullptr);
+    CHECK(strstr(xpm_buf, "<KeyTrack>True</KeyTrack>") != nullptr);
+    CHECK(strstr(xpm_buf, "<RootNote>60</RootNote>") != nullptr);
+
+    // 4. 192-lesson save persistence round-trip
+    static mq::SaveData big_save;
+    memset(&big_save, 0, sizeof(big_save));
+    big_save.total_hits = 9999;
+    big_save.best_combo = 128;
+    big_save.builder_strict = 1;
+    big_save.lesson_count = mq::kMaxSaveLessons;
+    for (int i = 0; i < mq::kMaxSaveLessons; ++i) {
+        snprintf(big_save.lessons[i].id, sizeof(big_save.lessons[i].id), "c%d-l%02d", i / 24 + 1, i % 24);
+        big_save.lessons[i].best_score = static_cast<uint32_t>(1000 + i * 10);
+        big_save.lessons[i].best_accuracy = static_cast<uint8_t>(75 + (i % 25));
+        big_save.lessons[i].best_rank = mq::Rank::A;
+        big_save.lessons[i].clears = static_cast<uint16_t>(1 + (i % 5));
+    }
+    static char sbuf[24576];
+    size_t sn = mq::serialize_save_json(big_save, sbuf, sizeof(sbuf));
+    CHECK(sn > 4000 && sn < sizeof(sbuf));
+    CHECK(eng.load_save_json(sbuf, sn));
+    CHECK(eng.save().lesson_count == mq::kMaxSaveLessons);
+    CHECK(strcmp(eng.save().lessons[191].id, "c8-l23") == 0);
+    CHECK(eng.save().lessons[191].best_score == 1000u + 191u * 10u);
+
+    free(j1);
+    free(j2);
+    puts("[PASS] Sandbox WAV/XPM export, multi-cartridge switch & 192-lesson save persistence");
+    return 0;
+}
+
 } // namespace
 
 int main() {
@@ -811,6 +1294,9 @@ int main() {
     if (test_knob_lab() != 0) return 1;
     if (test_save_json_id_keyed_and_empty_defaults() != 0) return 1;
     if (test_settings_themes_fonts_and_power_confirmation() != 0) return 1;
-    puts("ALL MPC QUEST V0.4 CORE TESTS PASSED!");
+    if (test_chop_lab_sniper_and_flip_highway() != 0) return 1;
+    if (test_scale_lab_16_levels_pitch_and_stages() != 0) return 1;
+    if (test_sandbox_wav_xpm_export_and_multi_cartridge() != 0) return 1;
+    puts("ALL MPC QUEST V0.5 CORE TESTS PASSED!");
     return 0;
 }

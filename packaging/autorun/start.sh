@@ -31,9 +31,11 @@ if [ -z "$QUEST_DIR" ]; then
     fi
 fi
 
-CART_DIR="$QUEST_DIR/cartridges/01-day-one-beats"
+CARTS_DIR="$QUEST_DIR/cartridges"
+CART_DIR="$CARTS_DIR/01-day-one-beats"
+SANDBOX_DIR="$QUEST_DIR/sandbox"
 SAVE_FILE="$QUEST_DIR/save.json"
-mkdir -p "$QUEST_DIR"
+mkdir -p "$QUEST_DIR" "$SANDBOX_DIR"
 
 # SD cards mount noexec on MPC Sample: copy binary to tmpfs (/run)
 cp "$BIN_SRC" "$BIN_RUN"
@@ -67,7 +69,7 @@ if [ "${MPSELECTOR:-0}" != "1" ]; then
 fi
 
 set +e
-"$BIN_RUN" --cartridge "$CART_DIR" --save "$SAVE_FILE"
+"$BIN_RUN" --cartridge "$CART_DIR" --cartridges "$CARTS_DIR" --sandbox "$SANDBOX_DIR" --save "$SAVE_FILE"
 EXIT_RC=$?
 set -e
 exit 0

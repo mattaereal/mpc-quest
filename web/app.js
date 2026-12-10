@@ -3,10 +3,13 @@
 
 (function () {
   const SAVE_KEY = "mpc_quest_save_v1";
-  const WASM_URL = "mpc_quest.wasm?v=0.4.0";
-  const CARTRIDGE_URLS = [
-    "../cartridges/01-day-one-beats/cartridge.json",
-    "cartridges/01-day-one-beats/cartridge.json",
+  const WASM_URL = "mpc_quest.wasm?v=0.5.0";
+  const INDEX_URLS = [
+    { indexUrl: "../cartridges/index.json", baseUrl: "../cartridges/" },
+    { indexUrl: "cartridges/index.json", baseUrl: "cartridges/" },
+  ];
+  const FALLBACK_CARTRIDGES = [
+    { slug: "01-day-one-beats", title: "DAY ONE TO PRO", author: "MPC Quest", lessonCount: 22 },
   ];
   const LCD_W = 320;
   const LCD_H = 240;
@@ -78,7 +81,12 @@
   let shiftLatched = false;
   let poweredOff = false;
   let handlingExit = false;
+  let cartBaseUrl = "../cartridges/";
+  let cartRegistry = [...FALLBACK_CARTRIDGES];
+  let activeCartIdx = 0;
+  let activeCartSlug = FALLBACK_CARTRIDGES[0].slug;
   let activeCartUrl = null;
+  let cartLoadGen = 0;
   let customCartText = null;
   let customCartName = null;
   let toastTimer = null;
@@ -96,6 +104,7 @@
   const statusEl = document.getElementById("status-line");
   const toastEl = document.getElementById("status-toast");
   const audioBtn = document.getElementById("btn-audio");
+  const cartSelect = document.getElementById("cart-select");
 
   function setStatus(msg) {
     if (statusEl) statusEl.textContent = msg;
@@ -325,71 +334,268 @@
     }
   }
 
-  async function loadCartridgeFromUrl(jsonUrl) {
-    try {
-      const res = await fetch(jsonUrl);
-      if (!res.ok) return false;
-      const text = await res.text();
-      const bytes = new TextEncoder().encode(text);
-      const len = copyBytesToWasm(bytes);
-      if (!wasm.mq_load_cartridge(len)) return false;
+  function cleanRegistryField(val) {
+    return String(val || "").replace(/[\t\r\n]+/g, " ").trim();
+  }
 
-      activeCartUrl = jsonUrl;
-      customCartText = null;
-      customCartName = null;
+  function normalizeCartridgeEntry(entry) {
+    if (typeof entry === "string") {
+      const slug = cleanRegistryField(entry).replace(/^\/+|\/+$/g, "");
+      return slug ? { slug, title: slug, author: "MPC Quest", lessonCount: 0 } : null;
+    }
+    if (!entry || typeof entry !== "object") return null;
+    let rawSlug = cleanRegistryField(entry.slug || entry.dir || entry.path || entry.id || "");
+    rawSlug = rawSlug.replace(/^cartridges\//, "").replace(/\/cartridge\.json$/, "").replace(/^\/+|\/+$/g, "");
+    if (!rawSlug) return null;
+    const title = cleanRegistryField(entry.title || entry.name || rawSlug);
+    const author = cleanRegistryField(entry.author || "MPC Quest");
+    const countRaw = entry.lesson_count ?? entry.lessons ?? entry.count ?? 0;
+    const lessonCount = Number.isFinite(Number(countRaw)) ? Math.max(0, Math.min(255, Math.round(Number(countRaw)))) : 0;
+    return { slug: rawSlug, title, author, lessonCount };
+  }
 
-      // Update pad labels from JSON if present
+  function renderCartSelect() {
+    if (!cartSelect) return;
+    cartSelect.innerHTML = "";
+
+    const customOpt = document.createElement("option");
+    customOpt.value = "";
+    customOpt.textContent = customCartName ? `Custom: ${customCartName}` : "Custom cartridge.json";
+    customOpt.hidden = true;
+    customOpt.disabled = true;
+    cartSelect.appendChild(customOpt);
+
+    cartRegistry.forEach((c, idx) => {
+      const opt = document.createElement("option");
+      opt.value = String(idx);
+      opt.textContent = c.title && c.title !== c.slug ? `${c.title} (${c.slug})` : c.slug;
+      cartSelect.appendChild(opt);
+    });
+
+    cartSelect.value =
+      !customCartText && activeCartIdx >= 0 && activeCartIdx < cartRegistry.length
+        ? String(activeCartIdx)
+        : "";
+  }
+
+  function registerCartridgesInWasm() {
+    if (
+      !wasm ||
+      typeof wasm.mq_clear_cartridge_registry !== "function" ||
+      typeof wasm.mq_register_cartridge !== "function"
+    ) {
+      return;
+    }
+    wasm.mq_clear_cartridge_registry();
+    const encoder = new TextEncoder();
+    for (const c of cartRegistry) {
+      const line = `${cleanRegistryField(c.slug)}\t${cleanRegistryField(c.title)}\t${cleanRegistryField(c.author)}\t${c.lessonCount}`;
+      const len = copyBytesToWasm(encoder.encode(line));
+      wasm.mq_register_cartridge(len);
+    }
+    if (typeof wasm.mq_set_active_cartridge === "function" && activeCartIdx >= 0) {
+      wasm.mq_set_active_cartridge(activeCartIdx);
+    }
+  }
+
+  async function discoverCartridges() {
+    for (const candidate of INDEX_URLS) {
       try {
-        const parsed = JSON.parse(text);
-        if (Array.isArray(parsed.kit)) {
-          parsed.kit.forEach((k) => {
-            const el = document.getElementById(`pad-name-${k.pad}`);
-            if (el && k.name) el.textContent = k.name;
-          });
+        const res = await fetch(candidate.indexUrl);
+        if (!res.ok) continue;
+        const parsed = await res.json();
+        const rawList = Array.isArray(parsed)
+          ? parsed
+          : (Array.isArray(parsed && parsed.cartridges) ? parsed.cartridges : []);
+        const list = rawList.map(normalizeCartridgeEntry).filter(Boolean);
+        if (list.length > 0) {
+          cartBaseUrl = candidate.baseUrl;
+          cartRegistry = list;
+          if (activeCartIdx < 0 || activeCartIdx >= cartRegistry.length) {
+            activeCartIdx = 0;
+          }
+          activeCartSlug = cartRegistry[activeCartIdx].slug;
+          renderCartSelect();
+          return;
         }
       } catch (_) {}
+    }
 
-      // Fetch WAV samples for all 24 slots (0..15 playable pads + 16..23 backing instruments)
-      const baseDir = jsonUrl.slice(0, jsonUrl.lastIndexOf("/") + 1);
-      let loadedWavs = 0;
-      for (let p = 0; p < 24; ++p) {
-        const pathLen = wasm.mq_get_pad_sample_path(p);
-        if (pathLen > 0) {
-          const relPath = readIoString(pathLen);
+    cartRegistry = FALLBACK_CARTRIDGES.map((c) => ({ ...c }));
+    activeCartIdx = 0;
+    activeCartSlug = cartRegistry[0].slug;
+    renderCartSelect();
+  }
+
+  function collectCartridgeWavPaths(parsed) {
+    const tasks = [];
+    const seen = new Set();
+    const addSlots = (arr) => {
+      if (!Array.isArray(arr)) return;
+      for (const item of arr) {
+        if (!item || typeof item.sample !== "string" || !item.sample) continue;
+        const slot = Number.isFinite(item.slot) ? item.slot : (Number.isFinite(item.pad) ? item.pad : -1);
+        if (slot >= 0 && slot < 24 && !seen.has(slot)) {
+          seen.add(slot);
+          tasks.push({ slot, relPath: item.sample });
+        }
+      }
+    };
+    addSlots(parsed && parsed.kit);
+    addSlots(parsed && parsed.backing_kit);
+    return tasks;
+  }
+
+  async function loadCartridgeFromUrl(slugOrUrl, targetIdx = -1) {
+    const gen = ++cartLoadGen;
+    let resolvedIdx = targetIdx;
+    if (resolvedIdx < 0) {
+      resolvedIdx = cartRegistry.findIndex((c) => c.slug === slugOrUrl);
+    }
+    try {
+      const candidates = [];
+      if (slugOrUrl.includes("/") || slugOrUrl.endsWith(".json")) {
+        candidates.push(slugOrUrl);
+      } else {
+        for (const base of [cartBaseUrl, "../cartridges/", "cartridges/"]) {
+          const url = `${base}${slugOrUrl}/cartridge.json`;
+          if (!candidates.includes(url)) candidates.push(url);
+        }
+      }
+
+      let resolvedUrl = null;
+      let text = null;
+      for (const url of candidates) {
+        try {
+          const res = await fetch(url);
+          if (res.ok) {
+            resolvedUrl = url;
+            text = await res.text();
+            break;
+          }
+        } catch (_) {}
+      }
+      if (!resolvedUrl || text === null) return false;
+      if (gen !== cartLoadGen || !wasm || poweredOff) return false;
+
+      let parsed = null;
+      try {
+        parsed = JSON.parse(text);
+      } catch (_) {
+        return false;
+      }
+
+      const baseDir = resolvedUrl.slice(0, resolvedUrl.lastIndexOf("/") + 1);
+      const wavTasks = collectCartridgeWavPaths(parsed);
+      const wavMap = new Map();
+
+      // Fetch ALL WAV ArrayBuffers concurrently BEFORE mutating WASM audio or cartridge state
+      await Promise.all(
+        wavTasks.map(async ({ slot, relPath }) => {
           try {
             const wRes = await fetch(baseDir + relPath);
             if (wRes.ok) {
               const wavBytes = new Uint8Array(await wRes.arrayBuffer());
-              const wLen = copyBytesToWasm(wavBytes);
-              if (wasm.mq_load_pad_wav(p, wLen)) loadedWavs++;
+              if (wavBytes.length > 0 && wavBytes.length <= wasm.mq_io_buf_cap()) {
+                wavMap.set(slot, wavBytes);
+              }
             }
           } catch (_) {}
+        })
+      );
+
+      if (gen !== cartLoadGen || !wasm || poweredOff) return false;
+
+      const cartBytes = new TextEncoder().encode(text);
+      let loadedWavs = 0;
+
+      // Single synchronous microtask: zero mid-load audio glitches
+      if (typeof wasm.mq_begin_sample_reload === "function") {
+        wasm.mq_begin_sample_reload();
+      }
+      try {
+        const len = copyBytesToWasm(cartBytes);
+        if (!wasm.mq_load_cartridge(len)) return false;
+        if (resolvedIdx >= 0 && typeof wasm.mq_set_active_cartridge === "function") {
+          wasm.mq_set_active_cartridge(resolvedIdx);
+        }
+        for (let p = 0; p < 24; ++p) {
+          const wavBytes = wavMap.get(p);
+          if (wavBytes) {
+            const wLen = copyBytesToWasm(wavBytes);
+            if (wasm.mq_load_pad_wav(p, wLen)) loadedWavs++;
+          }
+        }
+        wasm.mq_finalize_kit();
+      } finally {
+        if (typeof wasm.mq_end_sample_reload === "function") {
+          wasm.mq_end_sample_reload();
         }
       }
-      wasm.mq_finalize_kit();
+
+      activeCartUrl = resolvedUrl;
+      customCartText = null;
+      customCartName = null;
+      if (resolvedIdx >= 0 && resolvedIdx < cartRegistry.length) {
+        activeCartIdx = resolvedIdx;
+        activeCartSlug = cartRegistry[resolvedIdx].slug;
+        if (parsed.title && cartRegistry[resolvedIdx].title === cartRegistry[resolvedIdx].slug) {
+          cartRegistry[resolvedIdx].title = cleanRegistryField(parsed.title);
+          renderCartSelect();
+        } else if (cartSelect) {
+          cartSelect.value = String(resolvedIdx);
+        }
+      }
+
       refreshPadLabels();
-      setStatus(`Loaded cartridge (${loadedWavs} studio WAVs + Rhodes backing). Tap any pad or press Space!`);
+      const title = (parsed && parsed.title) ? parsed.title : (activeCartSlug || "cartridge");
+      setStatus(`Loaded "${title}" (${loadedWavs} studio WAVs). Tap any pad or press Space!`);
       return true;
     } catch (_) {
       return false;
     }
   }
 
+  async function switchToCartridge(idx) {
+    if (!wasm || idx < 0 || idx >= cartRegistry.length) return false;
+    const entry = cartRegistry[idx];
+    if (cartSelect) cartSelect.value = String(idx);
+    showToast(`Loading ${entry.title || entry.slug}...`, 1600);
+    const ok = await loadCartridgeFromUrl(entry.slug, idx);
+    if (ok) {
+      showToast(`Loaded cartridge: ${entry.title || entry.slug}`);
+    } else {
+      renderCartSelect();
+      showToast(`Failed to load cartridge: ${entry.slug}`);
+    }
+    return ok;
+  }
+
   async function loadActiveCartridge() {
     if (customCartText && wasm) {
-      const len = copyBytesToWasm(new TextEncoder().encode(customCartText));
-      if (wasm.mq_load_cartridge(len)) {
-        wasm.mq_finalize_kit();
-        refreshPadLabels();
-        setStatus(`Loaded custom cartridge: ${customCartName}`);
+      if (typeof wasm.mq_begin_sample_reload === "function") wasm.mq_begin_sample_reload();
+      try {
+        const len = copyBytesToWasm(new TextEncoder().encode(customCartText));
+        if (wasm.mq_load_cartridge(len)) {
+          wasm.mq_finalize_kit();
+          refreshPadLabels();
+          setStatus(`Loaded custom cartridge: ${customCartName}`);
+          return true;
+        }
+      } finally {
+        if (typeof wasm.mq_end_sample_reload === "function") wasm.mq_end_sample_reload();
+      }
+    }
+    if (activeCartIdx >= 0 && activeCartIdx < cartRegistry.length) {
+      if (await loadCartridgeFromUrl(cartRegistry[activeCartIdx].slug, activeCartIdx)) {
         return true;
       }
     }
-    if (activeCartUrl && (await loadCartridgeFromUrl(activeCartUrl))) {
+    if (activeCartUrl && (await loadCartridgeFromUrl(activeCartUrl, activeCartIdx))) {
       return true;
     }
-    for (const url of CARTRIDGE_URLS) {
-      if (await loadCartridgeFromUrl(url)) return true;
+    for (let i = 0; i < cartRegistry.length; ++i) {
+      if (await loadCartridgeFromUrl(cartRegistry[i].slug, i)) return true;
     }
     return false;
   }
@@ -505,6 +711,7 @@
 
       wasm.mq_init();
       restoreSave();
+      registerCartridgesInWasm();
       pushKnobDefaults();
       resetKnobLabels();
       showToast(toastMsg);
@@ -515,6 +722,89 @@
       }
     } finally {
       handlingExit = false;
+    }
+  }
+
+  function downloadBytes(bytes, filename, mimeType) {
+    const copy = new Uint8Array(bytes.length);
+    copy.set(bytes);
+    const blob = new Blob([copy], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    a.style.display = "none";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  }
+
+  function handleSandboxExport() {
+    if (!wasm || typeof wasm.mq_export_project_wav !== "function") return;
+    let slug = "mpc_quest";
+    let mode = "drums";
+    let count = 0;
+    let baseSlot = 0;
+    if (typeof wasm.mq_get_export_meta === "function") {
+      const mlen = wasm.mq_get_export_meta();
+      if (mlen > 0) {
+        const ptr = wasm.mq_io_buf_ptr();
+        const txt = new TextDecoder().decode(new Uint8Array(wasm.memory.buffer, ptr, mlen));
+        const parts = txt.split("\t");
+        if (parts[0]) slug = parts[0];
+        if (parts[1]) mode = parts[1];
+        if (parts[2]) count = parseInt(parts[2], 10) || 0;
+        if (parts[3]) baseSlot = parseInt(parts[3], 10) || 0;
+      }
+    }
+
+    let ok = false;
+    const wavLen = wasm.mq_export_project_wav(2);
+    if (wavLen > 0) {
+      const ptr = wasm.mq_io_buf_ptr();
+      const wavBytes = new Uint8Array(wasm.memory.buffer, ptr, wavLen);
+      downloadBytes(wavBytes, `${slug}_mix.wav`, "audio/wav");
+      ok = true;
+    }
+
+    if (typeof wasm.mq_export_project_xpm === "function") {
+      const xpmLen = wasm.mq_export_project_xpm();
+      if (xpmLen > 0) {
+        const ptr = wasm.mq_io_buf_ptr();
+        const xpmBytes = new Uint8Array(wasm.memory.buffer, ptr, xpmLen);
+        downloadBytes(xpmBytes, `${slug}.xpm`, "application/xml");
+      } else {
+        ok = false;
+      }
+    }
+
+    // Export companion WAVs referenced by <SampleName> in the .xpm program
+    if (ok && typeof wasm.mq_export_slice_wav === "function") {
+      if (mode === "chop") {
+        for (let i = 0; i < count && i < 8; ++i) {
+          const slen = wasm.mq_export_slice_wav(i, 1);
+          if (slen > 44) {
+            const ptr = wasm.mq_io_buf_ptr();
+            downloadBytes(new Uint8Array(wasm.memory.buffer, ptr, slen), `${slug}_chop_${i + 1}.wav`, "audio/wav");
+          }
+        }
+      } else if (mode === "scale") {
+        const blen = wasm.mq_export_slice_wav(baseSlot, 0);
+        if (blen > 44) {
+          const ptr = wasm.mq_io_buf_ptr();
+          downloadBytes(new Uint8Array(wasm.memory.buffer, ptr, blen), `${slug}_base.wav`, "audio/wav");
+        }
+      }
+    }
+
+    if (typeof wasm.mq_notify_export_complete === "function") {
+      wasm.mq_notify_export_complete(ok ? 1 : 0);
+    }
+    if (ok) {
+      showToast(`Exported ${slug}_mix.wav + .xpm + samples!`);
+    } else {
+      showToast("Export unavailable for this lesson");
     }
   }
 
@@ -567,6 +857,23 @@
           requestAnimationFrame(frameLoop);
           return;
         }
+      }
+
+      if (typeof wasm.mq_get_cartridge_request === "function") {
+        const reqIdx = wasm.mq_get_cartridge_request();
+        if (reqIdx >= 0) {
+          if (typeof wasm.mq_clear_cartridge_request === "function") {
+            wasm.mq_clear_cartridge_request();
+          }
+          switchToCartridge(reqIdx);
+        }
+      }
+
+      if (typeof wasm.mq_get_export_request === "function" && wasm.mq_get_export_request() === 1) {
+        if (typeof wasm.mq_clear_export_request === "function") {
+          wasm.mq_clear_export_request();
+        }
+        handleSandboxExport();
       }
 
       const rgbaPtr = wasm.mq_render_rgba();
@@ -659,18 +966,46 @@
       });
     });
 
+    if (cartSelect) {
+      cartSelect.addEventListener("change", async () => {
+        const idx = Number(cartSelect.value);
+        cartSelect.blur();
+        if (!Number.isInteger(idx) || idx < 0 || idx >= cartRegistry.length || !wasm) return;
+        ensureAudio();
+        if (poweredOff) {
+          activeCartIdx = idx;
+          activeCartSlug = cartRegistry[idx].slug;
+          await bootFromPowerOff();
+          return;
+        }
+        await switchToCartridge(idx);
+      });
+    }
+
     document.getElementById("cart-file").addEventListener("change", async (e) => {
       const file = e.target.files && e.target.files[0];
       if (!file || !wasm) return;
       ensureAudio();
       if (poweredOff) await bootFromPowerOff();
       const text = await file.text();
-      const len = copyBytesToWasm(new TextEncoder().encode(text));
-      if (wasm.mq_load_cartridge(len)) {
-        wasm.mq_finalize_kit();
+      let ok = false;
+      if (typeof wasm.mq_begin_sample_reload === "function") wasm.mq_begin_sample_reload();
+      try {
+        const len = copyBytesToWasm(new TextEncoder().encode(text));
+        if (wasm.mq_load_cartridge(len)) {
+          wasm.mq_finalize_kit();
+          ok = true;
+        }
+      } finally {
+        if (typeof wasm.mq_end_sample_reload === "function") wasm.mq_end_sample_reload();
+      }
+      if (ok) {
         customCartText = text;
         customCartName = file.name;
+        activeCartIdx = -1;
+        activeCartSlug = null;
         activeCartUrl = null;
+        renderCartSelect();
         refreshPadLabels();
         showToast(`Loaded custom cartridge: ${file.name}`);
       } else {
@@ -690,6 +1025,9 @@
 
     window.addEventListener("keydown", (e) => {
       if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || !wasm) return;
+      if (e.target && (e.target.tagName === "SELECT" || (e.target.tagName === "INPUT" && e.target.type !== "range"))) {
+        return;
+      }
       const code = e.code;
 
       if (code in CODE_TO_PAD) {
@@ -784,6 +1122,8 @@
       wasm = instance.exports;
       wasm.mq_init();
       restoreSave();
+      await discoverCartridges();
+      registerCartridgesInWasm();
       pushKnobDefaults();
 
       const ok = await loadActiveCartridge();

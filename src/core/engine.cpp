@@ -60,6 +60,8 @@ bool hub_to_mode(ChallengeHub hub, LessonMode& out) {
         case ChallengeHub::BeatBuilder:  out = LessonMode::LayerBuilder; return true;
         case ChallengeHub::ShortcutDojo: out = LessonMode::ShortcutDojo; return true;
         case ChallengeHub::KnobLab:      out = LessonMode::KnobLab; return true;
+        case ChallengeHub::ChopLab:      out = LessonMode::ChopLab; return true;
+        case ChallengeHub::ScaleLab:     out = LessonMode::ScaleLab; return true;
         default: return false;
     }
 }
@@ -91,6 +93,21 @@ void Engine::init() {
     mem_zero(&ear_, sizeof(ear_));
     mem_zero(&dojo_, sizeof(dojo_));
     mem_zero(&klab_, sizeof(klab_));
+    mem_zero(&clab_, sizeof(clab_));
+    mem_zero(&slab_, sizeof(slab_));
+    mem_zero(cart_reg_, sizeof(cart_reg_));
+    cart_reg_count_ = 0;
+    active_cart_idx_ = 0;
+    requested_cart_idx_ = -1;
+    export_requested_ = false;
+    export_done_for_run_ = false;
+    toast_timer_ = 0.0f;
+    toast_is_error_ = false;
+    toast_line1_[0] = '\0';
+    toast_line2_[0] = '\0';
+    stage_base_score_ = 0;
+    stage_base_combo_ = 0;
+    stage_base_max_combo_ = 0;
     load_builtin_cartridge(cart_);
     audio_.ensure_synth_fallbacks(cart_.pads);
 
@@ -235,6 +252,16 @@ uint16_t Engine::lesson_physical_mask(const LessonDef& l) const {
     if (l.mode == LessonMode::KnobLab) {
         return 0;
     }
+    if (l.mode == LessonMode::ChopLab) {
+        int sc = 0;
+        if (l.sub_offset < cart_.chop_pool_count) {
+            sc = clampi(static_cast<int>(cart_.chop_pool[l.sub_offset].slice_count), 0, 8);
+        }
+        return (sc > 0) ? static_cast<uint16_t>((1u << sc) - 1u) : 0u;
+    }
+    if (l.mode == LessonMode::ScaleLab) {
+        return 0xFFFFu;
+    }
     uint16_t mask = 0;
     for (uint16_t i = 0; i < l.note_count; ++i) {
         if (l.notes[i].display_pad < kNumPads) {
@@ -255,7 +282,9 @@ void Engine::remap_lesson_pads(LessonDef& l) {
     for (uint16_t i = 0; i < l.note_count; ++i) {
         uint8_t kit = l.notes[i].pad;
         if (kit >= kNumPads) kit = 0;
-        if (layout_ == PadLayout::Standard) {
+        if (layout_ == PadLayout::Standard ||
+            l.mode == LessonMode::ChopLab ||
+            l.mode == LessonMode::ScaleLab) {
             l.notes[i].display_pad = kit;
         } else {
             uint8_t prim = kKitToMirPrimary[kit];
@@ -399,40 +428,51 @@ void Engine::execute_power_selection() {
 }
 
 void Engine::activate_settings_row(int dir) {
-    if (settings_cursor_ != 7) settings_reset_confirm_ = false;
+    if (settings_cursor_ != 8) settings_reset_confirm_ = false;
     switch (settings_cursor_) {
         case 0:
-            cycle_theme(dir);
+            if (cart_reg_count_ > 1) {
+                int base = (requested_cart_idx_ >= 0 && requested_cart_idx_ < cart_reg_count_)
+                               ? requested_cart_idx_
+                               : active_cart_idx_;
+                int next = (base + (dir >= 0 ? 1 : -1) + cart_reg_count_) % cart_reg_count_;
+                request_cartridge_switch(next);
+            } else {
+                audio_.trigger_click(false, 0.25f);
+            }
             break;
         case 1:
-            cycle_font(dir);
+            cycle_theme(dir);
             break;
         case 2:
-            toggle_layout();
+            cycle_font(dir);
             break;
         case 3:
+            toggle_layout();
+            break;
+        case 4:
             builder_strict_ = !builder_strict_;
             save_.builder_strict = builder_strict_ ? 1 : 0;
             save_dirty_ = true;
             audio_.trigger_click(true, 0.28f);
             break;
-        case 4:
+        case 5:
             knob_blind_ = !knob_blind_;
             save_.knob_blind = knob_blind_ ? 1 : 0;
             save_dirty_ = true;
             audio_.trigger_click(true, 0.28f);
             break;
-        case 5:
+        case 6:
             set_screen(Screen::HelpOverlay);
             audio_.trigger_click(true, 0.32f);
             break;
-        case 6:
+        case 7:
             power_cursor_ = 1;
             power_confirm_ = false;
             set_screen(Screen::PowerMenu);
             audio_.trigger_click(true, 0.32f);
             break;
-        case 7:
+        case 8:
             if (!settings_reset_confirm_) {
                 settings_reset_confirm_ = true;
                 audio_.trigger_click(false, 0.35f);
@@ -445,8 +485,12 @@ void Engine::activate_settings_row(int dir) {
     }
 }
 
-bool Engine::load_cartridge_json(const char* json, size_t len) {
-    if (!parse_cartridge_json(json, len, staging_cart_)) return false;
+bool Engine::prepare_cartridge_json(const char* json, size_t len) {
+    return parse_cartridge_json(json, len, staging_cart_);
+}
+
+void Engine::commit_prepared_cartridge() {
+    if (staging_cart_.lesson_count == 0) return;
     if (mix_saved_) {
         ghost_mix_ = saved_ghost_mix_;
         backing_vol_ = saved_backing_vol_;
@@ -461,13 +505,86 @@ bool Engine::load_cartridge_json(const char* json, size_t len) {
     paused_ = false;
     erase_held_ = false;
     erase_used_ = false;
+    b2_held_ = false;
+    b2_hold_time_ = 0.0f;
+    export_requested_ = false;
+    export_done_for_run_ = false;
+    mem_zero(&clab_, sizeof(clab_));
+    mem_zero(&slab_, sizeof(slab_));
     for (int i = 0; i < cart_.lesson_count; ++i) remap_lesson_pads(cart_.lessons[i]);
-    if (screen_ != Screen::Boot && screen_ != Screen::ModeSelect && screen_ != Screen::PostureLab) {
+    if (active_hub_ != ChallengeHub::PostureLab && hub_lesson_count() == 0 && cart_.lesson_count > 0) {
+        switch (cart_.lessons[0].mode) {
+            case LessonMode::BeatHighway:  active_hub_ = ChallengeHub::BeatHighway; break;
+            case LessonMode::EarEcho:      active_hub_ = ChallengeHub::EarDetective; break;
+            case LessonMode::LayerBuilder: active_hub_ = ChallengeHub::BeatBuilder; break;
+            case LessonMode::ShortcutDojo: active_hub_ = ChallengeHub::ShortcutDojo; break;
+            case LessonMode::KnobLab:      active_hub_ = ChallengeHub::KnobLab; break;
+            case LessonMode::ChopLab:      active_hub_ = ChallengeHub::ChopLab; break;
+            case LessonMode::ScaleLab:     active_hub_ = ChallengeHub::ScaleLab; break;
+        }
+    }
+    if (screen_ == Screen::Settings) {
+        prev_screen_ = Screen::ModeSelect;
+    } else if (screen_ != Screen::Boot && screen_ != Screen::ModeSelect && screen_ != Screen::PostureLab) {
         prev_screen_ = Screen::ModeSelect;
         set_screen(Screen::ModeSelect);
     }
     update_leds();
+}
+
+bool Engine::load_cartridge_json(const char* json, size_t len) {
+    if (!prepare_cartridge_json(json, len)) return false;
+    commit_prepared_cartridge();
     return true;
+}
+
+void Engine::clear_cartridge_registry() {
+    mem_zero(cart_reg_, sizeof(cart_reg_));
+    cart_reg_count_ = 0;
+    active_cart_idx_ = 0;
+    requested_cart_idx_ = -1;
+}
+
+bool Engine::register_cartridge_info(const CartridgeInfo& info) {
+    if (cart_reg_count_ >= kMaxCartridges) return false;
+    cart_reg_[cart_reg_count_++] = info;
+    return true;
+}
+
+void Engine::set_active_cartridge_index(int idx) {
+    if (cart_reg_count_ <= 0) {
+        active_cart_idx_ = 0;
+        return;
+    }
+    active_cart_idx_ = clampi(idx, 0, cart_reg_count_ - 1);
+}
+
+void Engine::request_cartridge_switch(int idx) {
+    if (idx < 0 || idx >= cart_reg_count_) return;
+    requested_cart_idx_ = idx;
+    audio_.trigger_click(true, 0.30f);
+}
+
+void Engine::show_toast(const char* line1, const char* line2, bool is_error, float duration) {
+    str_copy(toast_line1_, sizeof(toast_line1_), line1 ? line1 : "");
+    str_copy(toast_line2_, sizeof(toast_line2_), line2 ? line2 : "");
+    toast_is_error_ = is_error;
+    toast_timer_ = clampf(duration, 0.0f, 10.0f);
+}
+
+void Engine::notify_export_complete(bool ok, const char* path_label) {
+    export_done_for_run_ = ok;
+    if (ok) {
+        show_toast("EXPORTED TO MPC SANDBOX! (WAV+XPM)",
+                   (path_label && path_label[0]) ? path_label : "MPC-Quest/exports/",
+                   false, 3.5f);
+        audio_.trigger_click(true, 0.45f);
+    } else {
+        show_toast("EXPORT FAILED! CHECK STORAGE",
+                   (path_label && path_label[0]) ? path_label : "UNABLE TO WRITE WAV/XPM",
+                   true, 3.5f);
+        audio_.trigger_click(false, 0.40f);
+    }
 }
 
 bool Engine::load_pad_wav(int slot, const uint8_t* data, size_t size) {
@@ -537,7 +654,7 @@ bool Engine::is_lesson_unlocked(int idx) const {
 const LessonProgress* Engine::progress_for_lesson(int idx) const {
     if (idx < 0 || idx >= cart_.lesson_count) return nullptr;
     const char* lid = cart_.lessons[idx].id;
-    int cnt = clampi(static_cast<int>(save_.lesson_count), 0, kMaxLessons);
+    int cnt = clampi(static_cast<int>(save_.lesson_count), 0, kMaxSaveLessons);
 
     if (lid[0] != '\0') {
         for (int i = 0; i < cnt; ++i) {
@@ -555,7 +672,7 @@ const LessonProgress* Engine::progress_for_lesson(int idx) const {
 }
 
 LessonProgress& Engine::get_or_create_progress(const char* lesson_id, int fallback_idx) {
-    int cnt = clampi(static_cast<int>(save_.lesson_count), 0, kMaxLessons);
+    int cnt = clampi(static_cast<int>(save_.lesson_count), 0, kMaxSaveLessons);
 
     if (lesson_id && lesson_id[0] != '\0') {
         for (int i = 0; i < cnt; ++i) {
@@ -573,7 +690,7 @@ LessonProgress& Engine::get_or_create_progress(const char* lesson_id, int fallba
         return save_.lessons[fallback_idx];
     }
 
-    if (cnt < kMaxLessons) {
+    if (cnt < kMaxSaveLessons) {
         LessonProgress& lp = save_.lessons[cnt];
         mem_zero(&lp, sizeof(lp));
         if (lesson_id && lesson_id[0] != '\0') {
@@ -584,7 +701,7 @@ LessonProgress& Engine::get_or_create_progress(const char* lesson_id, int fallba
     }
 
     // Table full: reuse an empty legacy slot if available, else fallback_idx
-    for (int i = 0; i < kMaxLessons; ++i) {
+    for (int i = 0; i < kMaxSaveLessons; ++i) {
         if (save_.lessons[i].id[0] == '\0' && save_.lessons[i].best_score == 0 &&
             save_.lessons[i].clears == 0 && save_.lessons[i].best_rank == Rank::None) {
             if (lesson_id && lesson_id[0] != '\0') {
@@ -594,7 +711,7 @@ LessonProgress& Engine::get_or_create_progress(const char* lesson_id, int fallba
         }
     }
 
-    int safe_idx = clampi(fallback_idx, 0, kMaxLessons - 1);
+    int safe_idx = clampi(fallback_idx, 0, kMaxSaveLessons - 1);
     return save_.lessons[safe_idx];
 }
 
@@ -719,6 +836,65 @@ const char* Engine::fx_param_name(KnobFxParam fx) {
         case KnobFxParam::GateDepth: return "GATE DP";
         default:                     return "FX";
     }
+}
+
+void Engine::format_scale_note(const char* root_name, int semitones, char* out, size_t cap) {
+    if (!out || cap == 0) return;
+    if (!root_name || !root_name[0]) root_name = "C3";
+
+    char c0 = to_upper_ascii(root_name[0]);
+    int pc = 0;
+    switch (c0) {
+        case 'C': pc = 0; break;
+        case 'D': pc = 2; break;
+        case 'E': pc = 4; break;
+        case 'F': pc = 5; break;
+        case 'G': pc = 7; break;
+        case 'A': pc = 9; break;
+        case 'B': pc = 11; break;
+        default:  pc = 0; break;
+    }
+
+    size_t pos = 1;
+    if (root_name[pos] == '#') {
+        pc += 1;
+        ++pos;
+    } else if (root_name[pos] == 'b') {
+        pc -= 1;
+        ++pos;
+    }
+
+    int oct = 3;
+    if (root_name[pos] == '-' || (root_name[pos] >= '0' && root_name[pos] <= '9')) {
+        bool neg = false;
+        if (root_name[pos] == '-') { neg = true; ++pos; }
+        int v = 0;
+        bool any = false;
+        while (root_name[pos] >= '0' && root_name[pos] <= '9') {
+            v = v * 10 + (root_name[pos] - '0');
+            ++pos;
+            any = true;
+        }
+        if (any) oct = neg ? -v : v;
+    }
+
+    int midi = (oct + 1) * 12 + pc + semitones;
+    int out_pc = ((midi % 12) + 12) % 12;
+    int out_oct = (midi - out_pc) / 12 - 1;
+
+    static const char* kNoteNames[12] = {
+        "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"
+    };
+    str_copy(out, cap, kNoteNames[out_pc]);
+    str_append_int(out, cap, out_oct);
+}
+
+const char* Engine::scale_degree_label(int semitones) {
+    static const char* kDegrees[12] = {
+        "R", "b2", "2", "b3", "3", "4", "b5", "5", "b6", "6", "b7", "7"
+    };
+    int idx = ((semitones % 12) + 12) % 12;
+    return kDegrees[idx];
 }
 
 const char* Engine::knob_hud_label(int k_idx_0_2) const {
@@ -1038,6 +1214,8 @@ void Engine::start_lesson(int idx, bool watch_only) {
     erase_used_ = false;
     b2_held_ = false;
     b2_hold_time_ = 0.0f;
+    export_requested_ = false;
+    export_done_for_run_ = false;
     remap_lesson_pads(l);
 
     for (uint16_t i = 0; i < l.note_count; ++i) {
@@ -1048,6 +1226,9 @@ void Engine::start_lesson(int idx, bool watch_only) {
 
     mem_zero(&stats_, sizeof(stats_));
     stats_.total_notes = l.note_count;
+    stage_base_score_ = 0;
+    stage_base_combo_ = 0;
+    stage_base_max_combo_ = 0;
 
     mem_zero(&seq_, sizeof(seq_));
     seq_.phase = BuilderPhase::Recording;
@@ -1079,6 +1260,37 @@ void Engine::start_lesson(int idx, bool watch_only) {
         dojo_stage_manual_ = false;
     }
 
+    mem_zero(&clab_, sizeof(clab_));
+    if (l.mode == LessonMode::ChopLab) {
+        clab_.phase = ChopPhase::Snipe;
+        clab_.cur_slice = 0;
+        if (l.sub_offset < cart_.chop_pool_count) {
+            const ChopLabMeta& cm = cart_.chop_pool[l.sub_offset];
+            clab_.source_slot = cm.source_slot;
+            int sc = clampi(static_cast<int>(cm.slice_count), 0, 8);
+            if (static_cast<int>(cm.slice_offset) + sc > static_cast<int>(cart_.chop_slice_count)) {
+                sc = clampi(static_cast<int>(cart_.chop_slice_count) - static_cast<int>(cm.slice_offset), 0, 8);
+            }
+            clab_.slice_count = static_cast<uint8_t>(sc);
+            for (int i = 0; i < sc; ++i) {
+                const ChopSliceDef& sl = cart_.chop_slices[cm.slice_offset + i];
+                float max_start = (sl.end_ms > 40.0f) ? (sl.end_ms - 40.0f) : 0.0f;
+                clab_.marker_ms[i] = clampf(sl.target_ms + sl.init_offset_ms, 0.0f, max_start);
+                clab_.end_ms[i] = sl.end_ms;
+                clab_.slice_grade[i] = 0;
+            }
+            stats_.total_notes = static_cast<uint16_t>(sc + l.note_count);
+        }
+    }
+
+    mem_zero(&slab_, sizeof(slab_));
+    if (l.mode == LessonMode::ScaleLab) {
+        slab_.stage = ScaleStage::Root;
+        slab_.last_grounded_bar = -1;
+        slab_.last_pressed_pad = -1;
+        stats_.total_notes = static_cast<uint16_t>(4 + l.note_count);
+    }
+
     if (l.mode == LessonMode::KnobLab) {
         if (!mix_saved_) {
             saved_ghost_mix_ = ghost_mix_;
@@ -1106,7 +1318,10 @@ void Engine::start_lesson(int idx, bool watch_only) {
         audio_.set_filter(filter_cutoff_, 0.18f);
     }
 
-    if (l.mode == LessonMode::EarEcho || l.mode == LessonMode::ShortcutDojo) {
+    if (l.mode == LessonMode::EarEcho ||
+        l.mode == LessonMode::ShortcutDojo ||
+        l.mode == LessonMode::ChopLab ||
+        l.mode == LessonMode::ScaleLab) {
         song_beat_ = -0.001f;
         last_click_beat_ = -1;
     } else {
@@ -1203,6 +1418,28 @@ void Engine::finish_lesson() {
         if (stats_.total_notes > answered) {
             stats_.miss_count += static_cast<uint16_t>(stats_.total_notes - answered);
         }
+    } else if (l.mode == LessonMode::ChopLab) {
+        for (uint8_t s = 0; s < clab_.slice_count && s < 8; ++s) {
+            if (clab_.slice_grade[s] == 0) {
+                stats_.miss_count++;
+            }
+        }
+        for (uint16_t i = 0; i < l.note_count; ++i) {
+            if (!l.notes[i].hit && !l.notes[i].missed) {
+                l.notes[i].missed = true;
+                stats_.miss_count++;
+            }
+        }
+    } else if (l.mode == LessonMode::ScaleLab) {
+        if (slab_.root_locks < 4) {
+            stats_.miss_count += static_cast<uint16_t>(4 - slab_.root_locks);
+        }
+        for (uint16_t i = 0; i < l.note_count; ++i) {
+            if (!l.notes[i].hit && !l.notes[i].missed) {
+                l.notes[i].missed = true;
+                stats_.miss_count++;
+            }
+        }
     } else {
         for (uint16_t i = 0; i < l.note_count; ++i) {
             if (!l.notes[i].hit && !l.notes[i].missed) {
@@ -1211,6 +1448,9 @@ void Engine::finish_lesson() {
             }
         }
     }
+
+    export_requested_ = false;
+    export_done_for_run_ = false;
 
     Rank r = current_run_rank();
     uint8_t acc = current_run_accuracy();
@@ -1677,20 +1917,32 @@ void Engine::on_pad(int pad, uint8_t velocity, bool pressed) {
                 trigger_finger_anim_for_pad(pad);
                 pad_flash_[pad] = 1.0f;
                 pad_flash_grade_[pad] = HitGrade::None;
+            } else if (m == LessonMode::ChopLab) {
+                handle_pad_hit_chop_lab(pad, velocity);
+            } else if (m == LessonMode::ScaleLab) {
+                handle_pad_hit_scale_lab(pad, velocity);
             } else {
                 handle_pad_hit_highway(pad, velocity);
             }
             break;
         }
 
-        case Screen::Results:
-            trigger_kit_slot(physical_to_kit_slot(pad), velocity, 0.9f);
+        case Screen::Results: {
+            LessonMode m = cart_.lessons[selected_lesson_].mode;
+            if (m == LessonMode::ChopLab && pad < clab_.slice_count) {
+                trigger_chop_slice(pad, velocity, clab_.slice_grade[pad] == 1);
+            } else if (m == LessonMode::ScaleLab && cart_.lessons[selected_lesson_].sub_offset < cart_.scale_pool_count) {
+                trigger_scale_pad(pad, velocity, false);
+            } else {
+                trigger_kit_slot(physical_to_kit_slot(pad), velocity, 0.9f);
+            }
             pad_flash_[pad] = 1.0f;
             pad_flash_grade_[pad] = HitGrade::None;
             break;
+        }
 
         case Screen::Settings:
-            if (pad >= 0 && pad < 8) {
+            if (pad >= 0 && pad < 9) {
                 if (settings_cursor_ == pad) {
                     activate_settings_row(1);
                 } else {
@@ -1892,6 +2144,15 @@ void Engine::on_button(Button btn, bool pressed) {
                 Screen prev = screen_;
                 enter_hub(active_hub_);
                 if (screen_ != prev) audio_.trigger_click(true, 0.35f);
+            } else if (btn == Button::SampleSelect) {
+                if (cart_reg_count_ > 1) {
+                    int base = (requested_cart_idx_ >= 0 && requested_cart_idx_ < cart_reg_count_)
+                                   ? requested_cart_idx_
+                                   : active_cart_idx_;
+                    request_cartridge_switch((base + 1) % cart_reg_count_);
+                } else {
+                    audio_.trigger_click(false, 0.25f);
+                }
             }
             break;
 
@@ -1963,6 +2224,24 @@ void Engine::on_button(Button btn, bool pressed) {
                     b2_held_ = false;
                     b2_hold_time_ = 0.0f;
                     audio_.trigger_click(false, 0.3f);
+                } else if (m == LessonMode::ChopLab &&
+                           (clab_.phase == ChopPhase::Flip || clab_.phase == ChopPhase::Jam)) {
+                    clab_.phase = ChopPhase::Snipe;
+                    clab_.cur_slice = 0;
+                    clab_.ab_sloppy_mode = false;
+                    clab_.demo_flip = false;
+                    paused_ = false;
+                    mem_zero(&stats_, sizeof(stats_));
+                    stats_.total_notes = static_cast<uint16_t>(clab_.slice_count + l.note_count);
+                    mem_zero(clab_.slice_grade, sizeof(clab_.slice_grade));
+                    stage_base_score_ = 0;
+                    stage_base_combo_ = 0;
+                    stage_base_max_combo_ = 0;
+                    song_beat_ = -0.001f;
+                    last_click_beat_ = -1;
+                    str_copy(clab_.feedback_msg, sizeof(clab_.feedback_msg), "RE-CHOP MODE");
+                    clab_.feedback_timer = 1.0f;
+                    audio_.trigger_click(false, 0.30f);
                 } else {
                     leave_playing_to_map();
                 }
@@ -2009,6 +2288,50 @@ void Engine::on_button(Button btn, bool pressed) {
                     } else if (m == LessonMode::KnobLab) {
                         song_beat_ = -0.001f;
                         last_click_beat_ = -1;
+                    } else if (m == LessonMode::ChopLab) {
+                        if (clab_.phase == ChopPhase::Flip) {
+                            for (uint16_t i = 0; i < l.note_count; ++i) {
+                                l.notes[i].hit = false;
+                                l.notes[i].missed = false;
+                                l.notes[i].ghost_played = false;
+                            }
+                            stats_.score = stage_base_score_;
+                            stats_.combo = stage_base_combo_;
+                            stats_.max_combo = stage_base_max_combo_;
+                            stats_.perfect_count = 0;
+                            stats_.good_count = 0;
+                            stats_.miss_count = 0;
+                            for (uint8_t s = 0; s < clab_.slice_count && s < 8; ++s) {
+                                if (clab_.slice_grade[s] == 3) stats_.perfect_count++;
+                                else if (clab_.slice_grade[s] == 2) stats_.good_count++;
+                                else if (clab_.slice_grade[s] == 1) stats_.miss_count++;
+                            }
+                            song_beat_ = -4.0f;
+                            last_click_beat_ = -5;
+                        } else {
+                            song_beat_ = -0.001f;
+                            last_click_beat_ = -1;
+                        }
+                    } else if (m == LessonMode::ScaleLab) {
+                        if (slab_.stage == ScaleStage::Phrase) {
+                            for (uint16_t i = 0; i < l.note_count; ++i) {
+                                l.notes[i].hit = false;
+                                l.notes[i].missed = false;
+                                l.notes[i].ghost_played = false;
+                            }
+                            stats_.score = stage_base_score_;
+                            stats_.combo = stage_base_combo_;
+                            stats_.max_combo = stage_base_max_combo_;
+                            stats_.perfect_count = slab_.root_locks;
+                            stats_.good_count = 0;
+                            stats_.miss_count = 0;
+                            song_beat_ = -4.0f;
+                            last_click_beat_ = -5;
+                        } else {
+                            song_beat_ = -0.001f;
+                            last_click_beat_ = -1;
+                            slab_.last_grounded_bar = -1;
+                        }
                     }
                     audio_.trigger_click(false, 0.32f);
                 }
@@ -2151,6 +2474,7 @@ void Engine::on_button(Button btn, bool pressed) {
                 }
             } else if (m == LessonMode::KnobLab) {
                 if (btn == Button::B2) {
+                    if (paused_) break;
                     klab_.peeking_target = !klab_.peeking_target;
                     klab_.peek_timer = klab_.peeking_target ? 2.0f : 0.0f;
                     apply_knob_lab_fx(klab_.peeking_target);
@@ -2160,6 +2484,291 @@ void Engine::on_button(Button btn, bool pressed) {
                     audio_.trigger_click(klab_.peeking_target, 0.35f);
                 } else if (btn == Button::B3) {
                     start_lesson(selected_lesson_, false);
+                }
+            } else if (m == LessonMode::ChopLab) {
+                if (clab_.phase == ChopPhase::Snipe) {
+                    if (btn == Button::B2) {
+                        if (paused_) break;
+                        clab_.ab_sloppy_mode = !clab_.ab_sloppy_mode;
+                        uint8_t si = clab_.cur_slice;
+                        if (si < clab_.slice_count && l.sub_offset < cart_.chop_pool_count) {
+                            const ChopLabMeta& cm = cart_.chop_pool[l.sub_offset];
+                            uint16_t sidx = static_cast<uint16_t>(cm.slice_offset + si);
+                            if (sidx < cart_.chop_slice_count) {
+                                const ChopSliceDef& sdef = cart_.chop_slices[sidx];
+                                int slot = clab_.source_slot;
+                                const SampleSlot& ss = audio_.slot_info(slot);
+                                uint32_t ef = static_cast<uint32_t>(
+                                    clampf(sdef.end_ms, 0.0f, 60000.0f) * 0.001f * static_cast<float>(kSampleRate));
+                                if (ss.loaded && ss.length > 0 && (ef == 0 || ef > ss.length)) ef = ss.length;
+
+                                if (clab_.ab_sloppy_mode) {
+                                    float max_s = (sdef.end_ms > 20.0f) ? (sdef.end_ms - 20.0f) : sdef.end_ms;
+                                    float sloppy_ms = clampf(sdef.target_ms + 38.0f, 0.0f, max_s);
+                                    uint32_t sf = static_cast<uint32_t>(
+                                        clampf(sloppy_ms, 0.0f, 60000.0f) * 0.001f * static_cast<float>(kSampleRate));
+                                    if (ef > 64 && sf >= ef) sf = ef - 64;
+                                    audio_.trigger_pad_ex(slot, 0.90f, cart_.pads[slot].gain, 0.0f, 4, 1.0f, sf, ef, false);
+                                    clab_.preview_start_ms = sloppy_ms;
+                                    clab_.preview_len_ms = (sdef.end_ms > sloppy_ms) ? (sdef.end_ms - sloppy_ms) : 200.0f;
+                                    clab_.preview_timer = clampf(clab_.preview_len_ms * 0.001f, 0.05f, 2.0f);
+                                    str_copy(clab_.feedback_msg, sizeof(clab_.feedback_msg), "B: SLOPPY (+38ms CLICK!)");
+                                } else {
+                                    uint32_t tf = static_cast<uint32_t>(
+                                        clampf(sdef.target_ms, 0.0f, 60000.0f) * 0.001f * static_cast<float>(kSampleRate));
+                                    uint32_t sf = audio_.find_zero_crossing(slot, tf, 66);
+                                    if (ef > 64 && sf >= ef) sf = ef - 64;
+                                    audio_.trigger_pad_ex(slot, 0.90f, cart_.pads[slot].gain, 0.0f, 4, 1.0f, sf, ef, true);
+                                    float clean_ms = (static_cast<float>(sf) * 1000.0f) / static_cast<float>(kSampleRate);
+                                    clab_.preview_start_ms = clean_ms;
+                                    clab_.preview_len_ms = (sdef.end_ms > clean_ms) ? (sdef.end_ms - clean_ms) : 200.0f;
+                                    clab_.preview_timer = clampf(clab_.preview_len_ms * 0.001f, 0.05f, 2.0f);
+                                    str_copy(clab_.feedback_msg, sizeof(clab_.feedback_msg), "A: CLEAN ZERO-X TARGET");
+                                }
+                                clab_.feedback_timer = 1.6f;
+                            }
+                        }
+                    } else if (btn == Button::B3 || btn == Button::Chop || btn == Button::WheelPush) {
+                        paused_ = false;
+                        uint8_t si = clab_.cur_slice;
+                        if (si < clab_.slice_count && l.sub_offset < cart_.chop_pool_count) {
+                            const ChopLabMeta& cm = cart_.chop_pool[l.sub_offset];
+                            uint16_t sidx = static_cast<uint16_t>(cm.slice_offset + si);
+                            if (sidx < cart_.chop_slice_count) {
+                                const ChopSliceDef& sdef = cart_.chop_slices[sidx];
+                                float err = clab_.marker_ms[si] - sdef.target_ms;
+                                float abs_err = fabsf_mq(err);
+
+                                uint8_t old_grade = clab_.slice_grade[si];
+                                if (old_grade == 3 && stats_.perfect_count > 0) stats_.perfect_count--;
+                                else if (old_grade == 2 && stats_.good_count > 0) stats_.good_count--;
+                                else if (old_grade == 1 && stats_.miss_count > 0) stats_.miss_count--;
+
+                                uint8_t new_grade = 1;
+                                if (abs_err <= 12.0f) {
+                                    new_grade = 3;
+                                    stats_.perfect_count++;
+                                    stats_.combo++;
+                                    if (stats_.combo > stats_.max_combo) stats_.max_combo = stats_.combo;
+                                    stats_.score += static_cast<uint32_t>(100 * combo_multiplier(stats_.combo));
+                                    stats_.last_grade = HitGrade::Perfect;
+                                    str_copy(clab_.feedback_msg, sizeof(clab_.feedback_msg), "PERFECT! ZERO-X LOCK");
+                                } else if (abs_err <= 22.0f) {
+                                    new_grade = 2;
+                                    stats_.good_count++;
+                                    stats_.combo++;
+                                    if (stats_.combo > stats_.max_combo) stats_.max_combo = stats_.combo;
+                                    stats_.score += static_cast<uint32_t>(75 * combo_multiplier(stats_.combo));
+                                    stats_.last_grade = HitGrade::Good;
+                                    str_copy(clab_.feedback_msg, sizeof(clab_.feedback_msg), "GOOD! ZERO-X SNAPPED");
+                                } else {
+                                    new_grade = 1;
+                                    stats_.miss_count++;
+                                    stats_.combo = 0;
+                                    stats_.last_grade = HitGrade::Miss;
+                                    str_copy(clab_.feedback_msg, sizeof(clab_.feedback_msg),
+                                             (err < 0.0f) ? "EARLY: DEAD AIR" : "LATE: CUT ATTACK");
+                                }
+                                clab_.slice_grade[si] = new_grade;
+                                stats_.last_offset_ms = err;
+                                stats_.grade_timer = 0.85f;
+                                clab_.feedback_timer = 1.1f;
+
+                                if (new_grade >= 2) {
+                                    uint32_t frame = static_cast<uint32_t>(
+                                        clampf(clab_.marker_ms[si], 0.0f, 60000.0f) * 0.001f * static_cast<float>(kSampleRate));
+                                    uint32_t zc = audio_.find_zero_crossing(clab_.source_slot, frame, 66);
+                                    clab_.marker_ms[si] = (static_cast<float>(zc) * 1000.0f) / static_cast<float>(kSampleRate);
+                                }
+                                save_.total_hits++;
+                                trigger_chop_slice(si, 115, new_grade == 1);
+                                pad_flash_[si] = 1.0f;
+                                pad_flash_grade_[si] = stats_.last_grade;
+                            }
+                        }
+
+                        if (clab_.cur_slice + 1 < clab_.slice_count) {
+                            clab_.cur_slice++;
+                            clab_.ab_sloppy_mode = false;
+                        } else {
+                            clab_.phase = ChopPhase::Flip;
+                            clab_.ab_sloppy_mode = false;
+                            clab_.demo_flip = false;
+                            stage_base_score_ = stats_.score;
+                            stage_base_combo_ = stats_.combo;
+                            stage_base_max_combo_ = stats_.max_combo;
+                            for (uint16_t i = 0; i < l.note_count; ++i) {
+                                l.notes[i].hit = false;
+                                l.notes[i].missed = false;
+                                l.notes[i].ghost_played = false;
+                            }
+                            stats_.perfect_count = 0;
+                            stats_.good_count = 0;
+                            stats_.miss_count = 0;
+                            for (uint8_t s = 0; s < clab_.slice_count && s < 8; ++s) {
+                                if (clab_.slice_grade[s] == 3) stats_.perfect_count++;
+                                else if (clab_.slice_grade[s] == 2) stats_.good_count++;
+                                else if (clab_.slice_grade[s] == 1) stats_.miss_count++;
+                            }
+                            stats_.total_notes = static_cast<uint16_t>(clab_.slice_count + l.note_count);
+                            song_beat_ = -4.0f;
+                            last_click_beat_ = -5;
+                            str_copy(clab_.feedback_msg, sizeof(clab_.feedback_msg), "FLIP YOUR CHOPS! 4-IN");
+                            clab_.feedback_timer = 1.4f;
+                        }
+                    }
+                } else {
+                    if (btn == Button::B2) {
+                        if (paused_) break;
+                        clab_.demo_flip = !clab_.demo_flip;
+                        if (clab_.phase == ChopPhase::Flip) {
+                            if (clab_.demo_flip) {
+                                for (uint16_t i = 0; i < l.note_count; ++i) {
+                                    l.notes[i].ghost_played = (l.notes[i].beat < song_beat_);
+                                }
+                                if (song_beat_ < 0.0f) {
+                                    song_beat_ = -0.001f;
+                                    last_click_beat_ = -1;
+                                }
+                            } else {
+                                for (uint16_t i = 0; i < l.note_count; ++i) {
+                                    l.notes[i].hit = false;
+                                    l.notes[i].missed = false;
+                                    l.notes[i].ghost_played = false;
+                                }
+                                stats_.score = stage_base_score_;
+                                stats_.combo = stage_base_combo_;
+                                stats_.max_combo = stage_base_max_combo_;
+                                stats_.perfect_count = 0;
+                                stats_.good_count = 0;
+                                stats_.miss_count = 0;
+                                for (uint8_t s = 0; s < clab_.slice_count && s < 8; ++s) {
+                                    if (clab_.slice_grade[s] == 3) stats_.perfect_count++;
+                                    else if (clab_.slice_grade[s] == 2) stats_.good_count++;
+                                    else if (clab_.slice_grade[s] == 1) stats_.miss_count++;
+                                }
+                                song_beat_ = -4.0f;
+                                last_click_beat_ = -5;
+                            }
+                        } else {
+                            for (uint16_t i = 0; i < l.note_count; ++i) {
+                                l.notes[i].ghost_played = (l.notes[i].beat < song_beat_);
+                            }
+                        }
+                        str_copy(clab_.feedback_msg, sizeof(clab_.feedback_msg),
+                                 clab_.demo_flip ? "DEMO FLIP ON" : "DEMO FLIP OFF");
+                        clab_.feedback_timer = 1.0f;
+                        audio_.trigger_click(clab_.demo_flip, 0.32f);
+                    } else if (btn == Button::B3) {
+                        paused_ = false;
+                        if (clab_.phase == ChopPhase::Flip) {
+                            clab_.phase = ChopPhase::Jam;
+                            clab_.demo_flip = false;
+                            if (song_beat_ < 0.0f) {
+                                song_beat_ = -0.001f;
+                                last_click_beat_ = -1;
+                            }
+                            str_copy(clab_.feedback_msg, sizeof(clab_.feedback_msg), "CHOP JAM! B3:FINISH");
+                            clab_.feedback_timer = 1.4f;
+                            audio_.trigger_click(true, 0.38f);
+                        } else {
+                            finish_lesson();
+                        }
+                    }
+                }
+            } else if (m == LessonMode::ScaleLab) {
+                if (btn == Button::SixteenLevels) {
+                    slab_.show_degrees = !slab_.show_degrees;
+                    str_copy(slab_.feedback_msg, sizeof(slab_.feedback_msg),
+                             slab_.show_degrees ? "VIEW: DEGREES" : "VIEW: NOTE NAMES");
+                    slab_.feedback_timer = 1.0f;
+                    audio_.trigger_click(true, 0.30f);
+                } else if (btn == Button::B2) {
+                    if (paused_) break;
+                    if (slab_.stage == ScaleStage::Jam) {
+                        slab_.show_degrees = !slab_.show_degrees;
+                        str_copy(slab_.feedback_msg, sizeof(slab_.feedback_msg),
+                                 slab_.show_degrees ? "VIEW: DEGREES" : "VIEW: NOTE NAMES");
+                        slab_.feedback_timer = 1.0f;
+                        audio_.trigger_click(true, 0.30f);
+                    } else {
+                        slab_.demo_playing = !slab_.demo_playing;
+                        slab_.chord_guide = slab_.demo_playing;
+                        if (slab_.stage == ScaleStage::Root) {
+                            if (slab_.demo_playing && l.sub_offset < cart_.scale_pool_count) {
+                                const ScaleLabMeta& sm = cart_.scale_pool[l.sub_offset];
+                                for (int p = 0; p < kNumPads; ++p) {
+                                    if (sm.root_mask & (1u << p)) {
+                                        trigger_scale_pad(p, 112, false);
+                                        pad_flash_[p] = 0.9f;
+                                        break;
+                                    }
+                                }
+                            }
+                            str_copy(slab_.feedback_msg, sizeof(slab_.feedback_msg),
+                                     slab_.demo_playing ? "DEMO: ROOT ON BEAT 1" : "FIND ROOT ON BEAT 1");
+                        } else {
+                            if (slab_.demo_playing) {
+                                for (uint16_t i = 0; i < l.note_count; ++i) {
+                                    l.notes[i].ghost_played = false;
+                                }
+                                if (song_beat_ < 0.0f) {
+                                    song_beat_ = -0.001f;
+                                    last_click_beat_ = -1;
+                                }
+                                str_copy(slab_.feedback_msg, sizeof(slab_.feedback_msg), "DEMO PHRASE ON");
+                            } else {
+                                for (uint16_t i = 0; i < l.note_count; ++i) {
+                                    l.notes[i].hit = false;
+                                    l.notes[i].missed = false;
+                                    l.notes[i].ghost_played = false;
+                                }
+                                stats_.score = stage_base_score_;
+                                stats_.combo = stage_base_combo_;
+                                stats_.max_combo = stage_base_max_combo_;
+                                stats_.perfect_count = slab_.root_locks;
+                                stats_.good_count = 0;
+                                stats_.miss_count = 0;
+                                song_beat_ = -4.0f;
+                                last_click_beat_ = -5;
+                                str_copy(slab_.feedback_msg, sizeof(slab_.feedback_msg), "YOUR TURN! 4-BEAT IN");
+                            }
+                        }
+                        slab_.feedback_timer = 1.1f;
+                        audio_.trigger_click(slab_.demo_playing, 0.30f);
+                    }
+                } else if (btn == Button::B3) {
+                    paused_ = false;
+                    slab_.demo_playing = false;
+                    slab_.chord_guide = false;
+                    slab_.last_grounded_bar = -1;
+                    if (slab_.stage == ScaleStage::Root) {
+                        slab_.stage = ScaleStage::Phrase;
+                        stage_base_score_ = stats_.score;
+                        stage_base_combo_ = stats_.combo;
+                        stage_base_max_combo_ = stats_.max_combo;
+                        for (uint16_t i = 0; i < l.note_count; ++i) {
+                            l.notes[i].hit = false;
+                            l.notes[i].missed = false;
+                            l.notes[i].ghost_played = false;
+                        }
+                        song_beat_ = -4.0f;
+                        last_click_beat_ = -5;
+                        str_copy(slab_.feedback_msg, sizeof(slab_.feedback_msg), "STAGE 2: PHRASE!");
+                        slab_.feedback_timer = 1.2f;
+                        audio_.trigger_click(true, 0.38f);
+                    } else if (slab_.stage == ScaleStage::Phrase) {
+                        slab_.stage = ScaleStage::Jam;
+                        if (song_beat_ < 0.0f) {
+                            song_beat_ = -0.001f;
+                            last_click_beat_ = -1;
+                        }
+                        str_copy(slab_.feedback_msg, sizeof(slab_.feedback_msg), "STAGE 3: FREE JAM!");
+                        slab_.feedback_timer = 1.2f;
+                        audio_.trigger_click(true, 0.38f);
+                    } else {
+                        finish_lesson();
+                    }
                 }
             } else {
                 if (btn == Button::B2) start_lesson(selected_lesson_, !watch_mode_);
@@ -2172,7 +2781,16 @@ void Engine::on_button(Button btn, bool pressed) {
             if (btn == Button::B1 || btn == Button::Stop) {
                 set_screen(Screen::CampaignMap);
             } else if (btn == Button::B2) {
-                start_lesson(selected_lesson_, false);
+                LessonMode m = cart_.lessons[selected_lesson_].mode;
+                bool can_export = (m == LessonMode::LayerBuilder ||
+                                   m == LessonMode::ChopLab ||
+                                   m == LessonMode::ScaleLab);
+                if (can_export && !export_done_for_run_) {
+                    export_requested_ = true;
+                    audio_.trigger_click(true, 0.35f);
+                } else {
+                    start_lesson(selected_lesson_, false);
+                }
             } else if (btn == Button::B3 || btn == Button::Play || btn == Button::WheelPush) {
                 int cnt = hub_lesson_count();
                 int next_l = -1;
@@ -2317,7 +2935,7 @@ void Engine::on_knob(Knob knob, uint8_t value_0_127) {
 void Engine::on_encoder(int delta) {
     if (delta == 0) return;
     if (screen_ == Screen::Settings) {
-        int next = clampi(settings_cursor_ + (delta > 0 ? 1 : -1), 0, 7);
+        int next = clampi(settings_cursor_ + (delta > 0 ? 1 : -1), 0, 8);
         if (next != settings_cursor_) {
             settings_cursor_ = next;
             settings_reset_confirm_ = false;
@@ -2366,6 +2984,38 @@ void Engine::on_encoder(int delta) {
             seq_.edit_cursor = (seq_.edit_cursor + d + kSeqSteps) % kSeqSteps;
         }
         audio_.trigger_click(false, 0.20f);
+    } else if (screen_ == Screen::Playing &&
+               cart_.lessons[selected_lesson_].mode == LessonMode::ChopLab &&
+               clab_.phase == ChopPhase::Snipe && !paused_) {
+        if (clab_.cur_slice < clab_.slice_count) {
+            uint8_t si = clab_.cur_slice;
+            float step_ms = shift_held_ ? 10.0f : 2.0f;
+            float max_ms = (clab_.end_ms[si] > 40.0f) ? (clab_.end_ms[si] - 40.0f) : 0.0f;
+            clab_.marker_ms[si] = clampf(clab_.marker_ms[si] + static_cast<float>(delta) * step_ms, 0.0f, max_ms);
+
+            bool far_from_target = true;
+            const LessonDef& l = cart_.lessons[selected_lesson_];
+            if (l.sub_offset < cart_.chop_pool_count) {
+                const ChopLabMeta& cm = cart_.chop_pool[l.sub_offset];
+                uint16_t sidx = static_cast<uint16_t>(cm.slice_offset + si);
+                if (sidx < cart_.chop_slice_count) {
+                    far_from_target = (fabsf_mq(clab_.marker_ms[si] - cart_.chop_slices[sidx].target_ms) > 22.0f);
+                }
+            }
+            trigger_chop_slice(si, 112, far_from_target);
+            update_leds();
+        }
+    } else if (screen_ == Screen::Playing &&
+               cart_.lessons[selected_lesson_].mode == LessonMode::ScaleLab &&
+               slab_.stage == ScaleStage::Jam && !paused_) {
+        int next_oct = clampi(static_cast<int>(slab_.octave_shift) + (delta > 0 ? 1 : -1), -1, 1);
+        if (next_oct != slab_.octave_shift) {
+            slab_.octave_shift = static_cast<int8_t>(next_oct);
+            str_copy(slab_.feedback_msg, sizeof(slab_.feedback_msg),
+                     (next_oct < 0) ? "OCTAVE: -1" : (next_oct > 0 ? "OCTAVE: +1" : "OCTAVE: 0"));
+            slab_.feedback_timer = 0.9f;
+            audio_.trigger_click(next_oct >= 0, 0.28f);
+        }
     } else if (screen_ == Screen::LessonIntro || screen_ == Screen::Playing) {
         int next = clampi(speed_idx_ + (delta > 0 ? 1 : -1), 0, 2);
         if (next != speed_idx_) {
@@ -2715,6 +3365,498 @@ void Engine::update_playing_knob_lab(float dt) {
     }
 }
 
+void Engine::trigger_chop_slice(int slice_idx, uint8_t velocity, bool sloppy_preview) {
+    if (slice_idx < 0 || slice_idx >= clab_.slice_count) return;
+    int slot = clab_.source_slot;
+    if (slot < 0 || slot >= kTotalSampleSlots) return;
+    const SampleSlot& ss = audio_.slot_info(slot);
+
+    float start_ms = clab_.marker_ms[slice_idx];
+    float end_ms = clab_.end_ms[slice_idx];
+    uint32_t sf = static_cast<uint32_t>(clampf(start_ms, 0.0f, 60000.0f) * 0.001f * static_cast<float>(kSampleRate));
+    uint32_t ef = static_cast<uint32_t>(clampf(end_ms, 0.0f, 60000.0f) * 0.001f * static_cast<float>(kSampleRate));
+    if (ss.loaded && ss.length > 0) {
+        if (ef == 0 || ef > ss.length) ef = ss.length;
+        if (sf >= ef) sf = (ef > 64) ? (ef - 64) : 0;
+    }
+
+    float vel = clampf(static_cast<float>(velocity) / 127.0f, 0.25f, 1.0f);
+    float gain = cart_.pads[slot].gain;
+    bool declick = !sloppy_preview;
+    audio_.trigger_pad_ex(slot, vel, gain, 0.0f, 4, 1.0f, sf, ef, declick);
+
+    clab_.preview_start_ms = start_ms;
+    clab_.preview_len_ms = (end_ms > start_ms) ? (end_ms - start_ms) : 200.0f;
+    clab_.preview_timer = clampf(clab_.preview_len_ms * 0.001f, 0.05f, 2.0f);
+}
+
+void Engine::handle_pad_hit_chop_lab(int physical_pad, uint8_t velocity) {
+    if (physical_pad < 0 || physical_pad >= clab_.slice_count) return;
+    const LessonDef& l_ro = cart_.lessons[selected_lesson_];
+
+    if (clab_.phase == ChopPhase::Snipe) {
+        bool far_from_target = true;
+        if (l_ro.sub_offset < cart_.chop_pool_count) {
+            const ChopLabMeta& cm = cart_.chop_pool[l_ro.sub_offset];
+            uint16_t sidx = static_cast<uint16_t>(cm.slice_offset + physical_pad);
+            if (sidx < cart_.chop_slice_count) {
+                far_from_target = (fabsf_mq(clab_.marker_ms[physical_pad] - cart_.chop_slices[sidx].target_ms) > 22.0f);
+            }
+        }
+        trigger_chop_slice(physical_pad, velocity, far_from_target);
+        pad_flash_[physical_pad] = 1.0f;
+        pad_flash_grade_[physical_pad] = HitGrade::None;
+        return;
+    }
+
+    trigger_chop_slice(physical_pad, velocity, clab_.slice_grade[physical_pad] == 1);
+    int lane = pad_col(physical_pad);
+    lane_flash_[lane] = 1.0f;
+    lane_flash_color_[lane] = rgb32(kRowColors[pad_row(physical_pad)].r,
+                                    kRowColors[pad_row(physical_pad)].g,
+                                    kRowColors[pad_row(physical_pad)].b);
+
+    if (clab_.phase == ChopPhase::Jam || clab_.demo_flip) {
+        save_.total_hits++;
+        stats_.score += 15;
+        pad_flash_[physical_pad] = 1.0f;
+        pad_flash_grade_[physical_pad] = HitGrade::None;
+        return;
+    }
+
+    LessonDef& l = cart_.lessons[selected_lesson_];
+    float eff_bpm = l.bpm * speed_scale();
+    float ms_per_beat = 60000.0f / (eff_bpm > 1.0f ? eff_bpm : 90.0f);
+
+    int best_idx = -1;
+    float best_abs_ms = 1e9f;
+    float best_signed_ms = 0.0f;
+
+    for (uint16_t i = 0; i < l.note_count; ++i) {
+        const NoteEvent& n = l.notes[i];
+        if (n.hit || n.missed || n.pad != physical_pad) continue;
+        float dt_ms = (song_beat_ - n.beat) * ms_per_beat;
+        float abs_ms = fabsf_mq(dt_ms);
+        if (abs_ms <= 82.0f && abs_ms < best_abs_ms) {
+            best_abs_ms = abs_ms;
+            best_signed_ms = dt_ms;
+            best_idx = static_cast<int>(i);
+        }
+    }
+
+    if (best_idx >= 0) {
+        l.notes[best_idx].hit = true;
+        save_.total_hits++;
+        stats_.combo++;
+        if (stats_.combo > stats_.max_combo) stats_.max_combo = stats_.combo;
+        int mult = combo_multiplier(stats_.combo);
+
+        if (best_abs_ms <= 36.0f) {
+            stats_.perfect_count++;
+            stats_.score += static_cast<uint32_t>(100 * mult);
+            stats_.last_grade = HitGrade::Perfect;
+            pad_flash_grade_[physical_pad] = HitGrade::Perfect;
+        } else {
+            stats_.good_count++;
+            stats_.score += static_cast<uint32_t>(60 * mult);
+            stats_.last_grade = HitGrade::Good;
+            pad_flash_grade_[physical_pad] = HitGrade::Good;
+        }
+        stats_.last_offset_ms = best_signed_ms;
+        stats_.grade_timer = 0.65f;
+        pad_flash_[physical_pad] = 1.0f;
+    } else {
+        // Zero stray-hit penalty on active chop pads: trigger slice cleanly & award +15 cosmetic bonus without breaking combo!
+        if (song_beat_ >= -0.25f) {
+            save_.total_hits++;
+            stats_.score += 15;
+        }
+        pad_flash_[physical_pad] = 0.85f;
+        pad_flash_grade_[physical_pad] = HitGrade::None;
+    }
+}
+
+void Engine::update_playing_chop_lab(float dt) {
+    if (clab_.phase == ChopPhase::Snipe) return;
+
+    LessonDef& l = cart_.lessons[selected_lesson_];
+    float eff_bpm = l.bpm * speed_scale();
+    float beats_per_sec = eff_bpm / 60.0f;
+    float ms_per_beat = 60000.0f / (eff_bpm > 1.0f ? eff_bpm : 90.0f);
+    float loop_beats = static_cast<float>(l.bars * 4);
+    if (loop_beats < 4.0f) loop_beats = 16.0f;
+
+    float prev_beat = song_beat_;
+    song_beat_ += dt * beats_per_sec;
+
+    if ((clab_.phase == ChopPhase::Jam || clab_.demo_flip) && song_beat_ >= loop_beats) {
+        trigger_backing_window(prev_beat, loop_beats);
+        song_beat_ -= loop_beats;
+        prev_beat = -0.001f;
+        last_click_beat_ = -1;
+        for (uint16_t i = 0; i < l.note_count; ++i) l.notes[i].ghost_played = false;
+    }
+
+    trigger_backing_window(prev_beat, song_beat_);
+
+    if (clab_.phase == ChopPhase::Flip) {
+        int cur_int_beat = static_cast<int>(floorf_mq(song_beat_));
+        if (cur_int_beat > last_click_beat_) {
+            last_click_beat_ = cur_int_beat;
+            bool accent = ((cur_int_beat % 4) == 0);
+            audio_.trigger_click(accent, song_beat_ < 0.0f ? (accent ? 0.52f : 0.36f) : (accent ? 0.18f : 0.10f));
+        }
+
+        const ChopLabMeta* cm = (l.sub_offset < cart_.chop_pool_count) ? &cart_.chop_pool[l.sub_offset] : nullptr;
+        for (uint16_t i = 0; i < l.note_count; ++i) {
+            NoteEvent& n = l.notes[i];
+            if (!n.ghost_played && song_beat_ >= n.beat) {
+                n.ghost_played = true;
+                if (clab_.demo_flip && cm && n.pad < clab_.slice_count) {
+                    uint16_t sidx = static_cast<uint16_t>(cm->slice_offset + n.pad);
+                    if (sidx < cart_.chop_slice_count) {
+                        const ChopSliceDef& sdef = cart_.chop_slices[sidx];
+                        int slot = clab_.source_slot;
+                        const SampleSlot& ss = audio_.slot_info(slot);
+                        uint32_t tf = static_cast<uint32_t>(
+                            clampf(sdef.target_ms, 0.0f, 60000.0f) * 0.001f * static_cast<float>(kSampleRate));
+                        uint32_t sf = audio_.find_zero_crossing(slot, tf, 66);
+                        uint32_t ef = static_cast<uint32_t>(
+                            clampf(sdef.end_ms, 0.0f, 60000.0f) * 0.001f * static_cast<float>(kSampleRate));
+                        if (ss.loaded && ss.length > 0 && (ef == 0 || ef > ss.length)) ef = ss.length;
+                        if (ef > 64 && sf >= ef) sf = ef - 64;
+                        float vel = clampf(static_cast<float>(n.velocity) / 127.0f, 0.25f, 1.0f);
+                        audio_.trigger_pad_ex(slot, vel, cart_.pads[slot].gain, 0.0f, 4, 1.0f, sf, ef, true);
+                        pad_flash_[n.pad] = 0.9f;
+                        pad_flash_grade_[n.pad] = HitGrade::None;
+                    }
+                } else if (!clab_.demo_flip && !n.hit && ghost_mix_ > 0.04f && n.pad < clab_.slice_count) {
+                    uint8_t gv = static_cast<uint8_t>(clampf(n.velocity * ghost_mix_ * 0.55f, 20.0f, 127.0f));
+                    trigger_chop_slice(n.pad, gv, clab_.slice_grade[n.pad] == 1);
+                }
+            }
+            if (!clab_.demo_flip && !n.hit && !n.missed) {
+                float late_ms = (song_beat_ - n.beat) * ms_per_beat;
+                if (late_ms > 95.0f) {
+                    n.missed = true;
+                    stats_.miss_count++;
+                    stats_.combo = 0;
+                    stats_.last_grade = HitGrade::Miss;
+                    stats_.last_offset_ms = late_ms;
+                    stats_.grade_timer = 0.65f;
+                    if (n.pad < kNumPads) {
+                        pad_flash_[n.pad] = 1.0f;
+                        pad_flash_grade_[n.pad] = HitGrade::Miss;
+                    }
+                }
+            }
+        }
+
+        if (!clab_.demo_flip && song_beat_ >= loop_beats + 0.5f) {
+            for (uint16_t i = 0; i < l.note_count; ++i) {
+                if (!l.notes[i].hit && !l.notes[i].missed) {
+                    l.notes[i].missed = true;
+                    stats_.miss_count++;
+                }
+            }
+            clab_.phase = ChopPhase::Jam;
+            song_beat_ -= loop_beats;
+            last_click_beat_ = static_cast<int>(floorf_mq(song_beat_)) - 1;
+            str_copy(clab_.feedback_msg, sizeof(clab_.feedback_msg), "CHOP JAM! B3:FINISH");
+            clab_.feedback_timer = 1.6f;
+            audio_.trigger_click(true, 0.35f);
+        }
+    } else if (clab_.demo_flip) {
+        const ChopLabMeta* cm = (l.sub_offset < cart_.chop_pool_count) ? &cart_.chop_pool[l.sub_offset] : nullptr;
+        for (uint16_t i = 0; i < l.note_count; ++i) {
+            NoteEvent& n = l.notes[i];
+            if (!n.ghost_played && song_beat_ >= n.beat) {
+                n.ghost_played = true;
+                if (cm && n.pad < clab_.slice_count) {
+                    trigger_chop_slice(n.pad, n.velocity, clab_.slice_grade[n.pad] == 1);
+                    pad_flash_[n.pad] = 0.85f;
+                    pad_flash_grade_[n.pad] = HitGrade::None;
+                }
+            }
+        }
+    }
+}
+
+void Engine::trigger_scale_pad(int pad, uint8_t velocity, bool extra_oct) {
+    if (pad < 0 || pad >= kNumPads) return;
+    const LessonDef& l = cart_.lessons[selected_lesson_];
+    if (l.sub_offset >= cart_.scale_pool_count) return;
+    const ScaleLabMeta& sm = cart_.scale_pool[l.sub_offset];
+    int slot = sm.base_slot;
+    if (slot < 0 || slot >= kTotalSampleSlots) return;
+    int st = static_cast<int>(sm.semitones[pad]) + (static_cast<int>(slab_.octave_shift) + (extra_oct ? 1 : 0)) * 12;
+    float rate = semitones_to_rate(static_cast<float>(st));
+    float vel = clampf(static_cast<float>(velocity) / 127.0f, 0.25f, 1.0f);
+    float gain = cart_.pads[slot].gain;
+    audio_.trigger_pad_ex(slot, vel, gain, 0.0f, sm.monophonic ? 3 : -1, rate, 0, 0, true);
+    slab_.last_pressed_pad = pad;
+    slab_.last_press_timer = 0.75f;
+}
+
+void Engine::handle_pad_hit_scale_lab(int physical_pad, uint8_t velocity) {
+    if (physical_pad < 0 || physical_pad >= kNumPads) return;
+    LessonDef& l = cart_.lessons[selected_lesson_];
+    if (l.sub_offset >= cart_.scale_pool_count) return;
+    const ScaleLabMeta& sm = cart_.scale_pool[l.sub_offset];
+
+    trigger_scale_pad(physical_pad, velocity, false);
+
+    float eff_bpm = l.bpm * speed_scale();
+    float ms_per_beat = 60000.0f / (eff_bpm > 1.0f ? eff_bpm : 90.0f);
+    float loop_beats = static_cast<float>(l.bars * 4);
+    if (loop_beats < 4.0f) loop_beats = 16.0f;
+
+    float b = (song_beat_ >= 0.0f) ? song_beat_ : 0.0f;
+    int total_bars = clampi(static_cast<int>(loop_beats / 4.0f + 0.5f), 1, 32);
+    float mod4 = b - 4.0f * floorf_mq(b / 4.0f);
+    float dt_beats = (mod4 <= 2.0f) ? mod4 : (mod4 - 4.0f);
+    float dt_ms = dt_beats * ms_per_beat;
+    float abs_ms = fabsf_mq(dt_ms);
+    int bar_idx = static_cast<int>(floorf_mq((b + 2.0f) / 4.0f)) % total_bars;
+
+    if (slab_.stage == ScaleStage::Root) {
+        if ((sm.root_mask & (1u << physical_pad)) != 0) {
+            if (abs_ms <= 85.0f && slab_.last_grounded_bar != bar_idx) {
+                slab_.last_grounded_bar = bar_idx;
+                slab_.root_locks++;
+                save_.total_hits++;
+                stats_.perfect_count++;
+                stats_.combo++;
+                if (stats_.combo > stats_.max_combo) stats_.max_combo = stats_.combo;
+                stats_.score += static_cast<uint32_t>(120 * combo_multiplier(stats_.combo));
+                stats_.last_grade = HitGrade::Perfect;
+                stats_.last_offset_ms = dt_ms;
+                stats_.grade_timer = 0.7f;
+                pad_flash_[physical_pad] = 1.0f;
+                pad_flash_grade_[physical_pad] = HitGrade::Perfect;
+
+                if (slab_.root_locks >= 4) {
+                    slab_.stage = ScaleStage::Phrase;
+                    stage_base_score_ = stats_.score;
+                    stage_base_combo_ = stats_.combo;
+                    stage_base_max_combo_ = stats_.max_combo;
+                    slab_.demo_playing = false;
+                    slab_.chord_guide = false;
+                    slab_.last_grounded_bar = -1;
+                    for (uint16_t i = 0; i < l.note_count; ++i) {
+                        l.notes[i].hit = false;
+                        l.notes[i].missed = false;
+                        l.notes[i].ghost_played = false;
+                    }
+                    song_beat_ = -4.0f;
+                    last_click_beat_ = -5;
+                    str_copy(slab_.feedback_msg, sizeof(slab_.feedback_msg), "4 ROOT LOCKS! STAGE 2!");
+                    slab_.feedback_timer = 1.4f;
+                } else {
+                    str_copy(slab_.feedback_msg, sizeof(slab_.feedback_msg), "ROOT LOCKED! ");
+                    str_append_int(slab_.feedback_msg, sizeof(slab_.feedback_msg), slab_.root_locks);
+                    str_append(slab_.feedback_msg, sizeof(slab_.feedback_msg), "/4");
+                    slab_.feedback_timer = 1.0f;
+                }
+            } else if (slab_.last_grounded_bar == bar_idx) {
+                pad_flash_[physical_pad] = 0.7f;
+                pad_flash_grade_[physical_pad] = HitGrade::None;
+            } else {
+                str_copy(slab_.feedback_msg, sizeof(slab_.feedback_msg), "WAIT FOR BEAT 1!");
+                slab_.feedback_timer = 0.9f;
+                pad_flash_[physical_pad] = 0.7f;
+                pad_flash_grade_[physical_pad] = HitGrade::None;
+            }
+        } else {
+            str_copy(slab_.feedback_msg, sizeof(slab_.feedback_msg), "HIT GOLD ROOT ON BEAT 1");
+            slab_.feedback_timer = 0.9f;
+            pad_flash_[physical_pad] = 0.7f;
+            pad_flash_grade_[physical_pad] = HitGrade::None;
+        }
+        return;
+    }
+
+    if (slab_.stage == ScaleStage::Phrase) {
+        if (slab_.demo_playing || song_beat_ < -0.25f) {
+            pad_flash_[physical_pad] = 0.8f;
+            pad_flash_grade_[physical_pad] = HitGrade::None;
+            return;
+        }
+
+        int best_idx = -1;
+        float best_abs_ms = 1e9f;
+        float best_signed_ms = 0.0f;
+        for (uint16_t i = 0; i < l.note_count; ++i) {
+            const NoteEvent& n = l.notes[i];
+            if (n.hit || n.missed || n.pad != physical_pad) continue;
+            float ndt = (song_beat_ - n.beat) * ms_per_beat;
+            float nabs = fabsf_mq(ndt);
+            if (nabs <= 85.0f && nabs < best_abs_ms) {
+                best_abs_ms = nabs;
+                best_signed_ms = ndt;
+                best_idx = static_cast<int>(i);
+            }
+        }
+
+        if (best_idx >= 0) {
+            l.notes[best_idx].hit = true;
+            save_.total_hits++;
+            stats_.combo++;
+            if (stats_.combo > stats_.max_combo) stats_.max_combo = stats_.combo;
+            int mult = combo_multiplier(stats_.combo);
+
+            if (best_abs_ms <= 38.0f) {
+                stats_.perfect_count++;
+                stats_.score += static_cast<uint32_t>(120 * mult);
+                stats_.last_grade = HitGrade::Perfect;
+                pad_flash_grade_[physical_pad] = HitGrade::Perfect;
+            } else {
+                stats_.good_count++;
+                stats_.score += static_cast<uint32_t>(75 * mult);
+                stats_.last_grade = HitGrade::Good;
+                pad_flash_grade_[physical_pad] = HitGrade::Good;
+            }
+            stats_.last_offset_ms = best_signed_ms;
+            stats_.grade_timer = 0.65f;
+            pad_flash_[physical_pad] = 1.0f;
+        } else {
+            pad_flash_[physical_pad] = 0.7f;
+            pad_flash_grade_[physical_pad] = HitGrade::None;
+        }
+        return;
+    }
+
+    // ScaleStage::Jam: zero wrong notes!
+    save_.total_hits++;
+    if (((sm.root_mask | sm.fifth_mask) & (1u << physical_pad)) != 0 &&
+        abs_ms <= 85.0f && slab_.last_grounded_bar != bar_idx) {
+        slab_.last_grounded_bar = bar_idx;
+        slab_.jam_bars_grounded++;
+        stats_.combo++;
+        if (stats_.combo > stats_.max_combo) stats_.max_combo = stats_.combo;
+        stats_.score += static_cast<uint32_t>(100 * combo_multiplier(stats_.combo));
+        stats_.last_grade = HitGrade::Perfect;
+        stats_.last_offset_ms = dt_ms;
+        stats_.grade_timer = 0.7f;
+        pad_flash_[physical_pad] = 1.0f;
+        pad_flash_grade_[physical_pad] = HitGrade::Perfect;
+        str_copy(slab_.feedback_msg, sizeof(slab_.feedback_msg),
+                 (sm.root_mask & (1u << physical_pad)) ? "BEAT 1 ROOT LOCK!" : "BEAT 1 5TH LOCK!");
+        slab_.feedback_timer = 0.9f;
+    } else {
+        stats_.score += 15;
+        pad_flash_[physical_pad] = 0.85f;
+        pad_flash_grade_[physical_pad] = HitGrade::None;
+    }
+}
+
+void Engine::update_playing_scale_lab(float dt) {
+    LessonDef& l = cart_.lessons[selected_lesson_];
+    float eff_bpm = l.bpm * speed_scale();
+    float beats_per_sec = eff_bpm / 60.0f;
+    float ms_per_beat = 60000.0f / (eff_bpm > 1.0f ? eff_bpm : 90.0f);
+    float loop_beats = static_cast<float>(l.bars * 4);
+    if (loop_beats < 4.0f) loop_beats = 16.0f;
+
+    float prev_beat = song_beat_;
+    song_beat_ += dt * beats_per_sec;
+
+    if (slab_.stage == ScaleStage::Root || slab_.stage == ScaleStage::Jam || slab_.demo_playing) {
+        if (song_beat_ >= loop_beats) {
+            trigger_backing_window(prev_beat, loop_beats);
+            song_beat_ -= loop_beats;
+            prev_beat = -0.001f;
+            last_click_beat_ = -1;
+            if (slab_.stage == ScaleStage::Phrase) {
+                for (uint16_t i = 0; i < l.note_count; ++i) l.notes[i].ghost_played = false;
+            }
+        }
+    }
+
+    trigger_backing_window(prev_beat, song_beat_);
+
+    if (slab_.stage == ScaleStage::Root || slab_.stage == ScaleStage::Jam) {
+        float b = (song_beat_ >= 0.0f) ? song_beat_ : 0.0f;
+        float mod4 = b - 4.0f * floorf_mq(b / 4.0f);
+        if (mod4 > 1.0f && mod4 < 3.0f) {
+            slab_.last_grounded_bar = -1;
+        }
+    }
+
+    int cur_int_beat = static_cast<int>(floorf_mq(song_beat_));
+    if (cur_int_beat > last_click_beat_) {
+        last_click_beat_ = cur_int_beat;
+        bool accent = ((cur_int_beat % 4) == 0);
+        if (slab_.stage == ScaleStage::Phrase) {
+            audio_.trigger_click(accent, song_beat_ < 0.0f ? (accent ? 0.52f : 0.36f) : (accent ? 0.20f : 0.10f));
+        } else {
+            audio_.trigger_click(accent, accent ? 0.22f : 0.10f);
+            if (slab_.stage == ScaleStage::Root && slab_.demo_playing && accent &&
+                l.sub_offset < cart_.scale_pool_count) {
+                const ScaleLabMeta& sm = cart_.scale_pool[l.sub_offset];
+                for (int p = 0; p < kNumPads; ++p) {
+                    if (sm.root_mask & (1u << p)) {
+                        trigger_scale_pad(p, 110, false);
+                        pad_flash_[p] = 0.9f;
+                        pad_flash_grade_[p] = HitGrade::None;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    if (slab_.stage == ScaleStage::Phrase) {
+        for (uint16_t i = 0; i < l.note_count; ++i) {
+            NoteEvent& n = l.notes[i];
+            if (!n.ghost_played && song_beat_ >= n.beat) {
+                n.ghost_played = true;
+                if (slab_.demo_playing) {
+                    trigger_scale_pad(n.pad, n.velocity, false);
+                    if (n.pad < kNumPads) {
+                        pad_flash_[n.pad] = 0.9f;
+                        pad_flash_grade_[n.pad] = HitGrade::None;
+                    }
+                } else if (!n.hit && ghost_mix_ > 0.04f) {
+                    uint8_t gv = static_cast<uint8_t>(clampf(n.velocity * ghost_mix_ * 0.55f, 20.0f, 127.0f));
+                    trigger_scale_pad(n.pad, gv, false);
+                }
+            }
+            if (!slab_.demo_playing && !n.hit && !n.missed) {
+                float late_ms = (song_beat_ - n.beat) * ms_per_beat;
+                if (late_ms > 95.0f) {
+                    n.missed = true;
+                    stats_.miss_count++;
+                    stats_.combo = 0;
+                    stats_.last_grade = HitGrade::Miss;
+                    stats_.last_offset_ms = late_ms;
+                    stats_.grade_timer = 0.65f;
+                    if (n.pad < kNumPads) {
+                        pad_flash_[n.pad] = 1.0f;
+                        pad_flash_grade_[n.pad] = HitGrade::Miss;
+                    }
+                }
+            }
+        }
+
+        if (!slab_.demo_playing && song_beat_ >= loop_beats + 0.5f) {
+            for (uint16_t i = 0; i < l.note_count; ++i) {
+                if (!l.notes[i].hit && !l.notes[i].missed) {
+                    l.notes[i].missed = true;
+                    stats_.miss_count++;
+                }
+            }
+            slab_.stage = ScaleStage::Jam;
+            song_beat_ -= loop_beats;
+            last_click_beat_ = static_cast<int>(floorf_mq(song_beat_)) - 1;
+            slab_.last_grounded_bar = -1;
+            str_copy(slab_.feedback_msg, sizeof(slab_.feedback_msg), "STAGE 3: FREE IN-KEY JAM!");
+            slab_.feedback_timer = 1.5f;
+            audio_.trigger_click(true, 0.35f);
+        }
+    }
+}
+
 void Engine::update_posture_lab(float dt) {
     if (!lab_warmup_active_) return;
     lab_beat_ += dt * (74.0f / 60.0f);
@@ -2741,6 +3883,8 @@ void Engine::update_playing(float dt) {
     else if (m == LessonMode::LayerBuilder) update_playing_layer_builder(dt);
     else if (m == LessonMode::ShortcutDojo) update_playing_dojo(dt);
     else if (m == LessonMode::KnobLab) update_playing_knob_lab(dt);
+    else if (m == LessonMode::ChopLab) update_playing_chop_lab(dt);
+    else if (m == LessonMode::ScaleLab) update_playing_scale_lab(dt);
     else update_playing_highway(dt);
 }
 
@@ -2965,6 +4109,110 @@ void Engine::update_leds() {
                 pad_leds_255_[p][1] = static_cast<uint8_t>(tcol.g * 0.20f);
                 pad_leds_255_[p][2] = static_cast<uint8_t>(tcol.b * 0.20f);
             }
+        } else if (l.mode == LessonMode::ChopLab) {
+            if (clab_.phase == ChopPhase::Snipe) {
+                const ChopLabMeta* cm = (l.sub_offset < cart_.chop_pool_count) ? &cart_.chop_pool[l.sub_offset] : nullptr;
+                for (int p = 0; p < clab_.slice_count && p < 8; ++p) {
+                    if (p < clab_.cur_slice) {
+                        Rgb col = kRowColors[pad_row(p)];
+                        pad_leds_255_[p][0] = static_cast<uint8_t>(col.r * 0.50f);
+                        pad_leds_255_[p][1] = static_cast<uint8_t>(col.g * 0.50f);
+                        pad_leds_255_[p][2] = static_cast<uint8_t>(col.b * 0.50f);
+                    } else if (p == clab_.cur_slice) {
+                        Rgb col = {255, 78, 96};
+                        if (cm) {
+                            uint16_t sidx = static_cast<uint16_t>(cm->slice_offset + p);
+                            if (sidx < cart_.chop_slice_count) {
+                                float err = fabsf_mq(clab_.marker_ms[p] - cart_.chop_slices[sidx].target_ms);
+                                if (err <= 12.0f) col = {48, 232, 124};
+                                else if (err <= 22.0f) col = {255, 186, 42};
+                            }
+                        }
+                        float pulse = 0.55f + 0.45f * (0.5f + 0.5f * sinf_mq(time_sec_ * 8.0f));
+                        pad_leds_255_[p][0] = static_cast<uint8_t>(col.r * pulse);
+                        pad_leds_255_[p][1] = static_cast<uint8_t>(col.g * pulse);
+                        pad_leds_255_[p][2] = static_cast<uint8_t>(col.b * pulse);
+                    } else {
+                        Rgb col = {120, 130, 150};
+                        pad_leds_255_[p][0] = static_cast<uint8_t>(col.r * 0.15f);
+                        pad_leds_255_[p][1] = static_cast<uint8_t>(col.g * 0.15f);
+                        pad_leds_255_[p][2] = static_cast<uint8_t>(col.b * 0.15f);
+                    }
+                }
+            } else {
+                for (int p = 0; p < clab_.slice_count && p < 8; ++p) {
+                    Rgb col = kRowColors[pad_row(p)]; // P1..P4 Cyan, P5..P8 Amber
+                    pad_leds_255_[p][0] = static_cast<uint8_t>(col.r * 0.28f);
+                    pad_leds_255_[p][1] = static_cast<uint8_t>(col.g * 0.28f);
+                    pad_leds_255_[p][2] = static_cast<uint8_t>(col.b * 0.28f);
+                }
+                if (clab_.phase == ChopPhase::Flip) {
+                    for (uint16_t i = 0; i < l.note_count; ++i) {
+                        const NoteEvent& n = l.notes[i];
+                        if (n.hit || n.missed || n.pad >= clab_.slice_count || n.pad >= 8) continue;
+                        float db = n.beat - song_beat_;
+                        if (db >= -0.10f && db <= 1.0f) {
+                            float intensity = clampf(1.0f - db, 0.30f, 1.0f);
+                            Rgb col = kRowColors[pad_row(n.pad)];
+                            uint8_t r = static_cast<uint8_t>(col.r * intensity);
+                            uint8_t g = static_cast<uint8_t>(col.g * intensity);
+                            uint8_t b = static_cast<uint8_t>(col.b * intensity);
+                            if (r > pad_leds_255_[n.pad][0]) pad_leds_255_[n.pad][0] = r;
+                            if (g > pad_leds_255_[n.pad][1]) pad_leds_255_[n.pad][1] = g;
+                            if (b > pad_leds_255_[n.pad][2]) pad_leds_255_[n.pad][2] = b;
+                        }
+                    }
+                }
+            }
+        } else if (l.mode == LessonMode::ScaleLab && l.sub_offset < cart_.scale_pool_count) {
+            const ScaleLabMeta& sm = cart_.scale_pool[l.sub_offset];
+            if (slab_.show_degrees) btn_leds_[static_cast<int>(Button::SixteenLevels)] = 255;
+            for (int p = 0; p < kNumPads; ++p) {
+                Rgb col = {90, 70, 220};
+                float sc = 0.28f;
+                if (sm.root_mask & (1u << p)) {
+                    col = {255, 200, 20};
+                    sc = 0.55f;
+                } else if (sm.fifth_mask & (1u << p)) {
+                    col = {0, 225, 255};
+                    sc = 0.48f;
+                }
+                pad_leds_255_[p][0] = static_cast<uint8_t>(col.r * sc);
+                pad_leds_255_[p][1] = static_cast<uint8_t>(col.g * sc);
+                pad_leds_255_[p][2] = static_cast<uint8_t>(col.b * sc);
+            }
+            if (slab_.stage == ScaleStage::Root || slab_.stage == ScaleStage::Jam) {
+                float b = (song_beat_ >= 0.0f) ? song_beat_ : 0.0f;
+                float mod4 = b - 4.0f * floorf_mq(b / 4.0f);
+                if (mod4 <= 0.35f || mod4 >= 3.35f) {
+                    float pulse = 0.72f + 0.28f * sinf_mq(time_sec_ * 14.0f);
+                    uint16_t cue_mask = (slab_.stage == ScaleStage::Root)
+                                            ? sm.root_mask
+                                            : (sm.root_mask | sm.fifth_mask);
+                    for (int p = 0; p < kNumPads; ++p) {
+                        if (cue_mask & (1u << p)) {
+                            pad_leds_255_[p][0] = static_cast<uint8_t>(180 * pulse);
+                            pad_leds_255_[p][1] = static_cast<uint8_t>(255 * pulse);
+                            pad_leds_255_[p][2] = static_cast<uint8_t>(200 * pulse);
+                        }
+                    }
+                }
+            } else if (slab_.stage == ScaleStage::Phrase) {
+                for (uint16_t i = 0; i < l.note_count; ++i) {
+                    const NoteEvent& n = l.notes[i];
+                    if (n.hit || n.missed || n.pad >= kNumPads) continue;
+                    float db = n.beat - song_beat_;
+                    if (db >= -0.10f && db <= 1.0f) {
+                        float intensity = clampf(1.0f - db, 0.35f, 1.0f);
+                        uint8_t r = static_cast<uint8_t>(140 * intensity);
+                        uint8_t g = static_cast<uint8_t>(255 * intensity);
+                        uint8_t b = static_cast<uint8_t>(170 * intensity);
+                        if (r > pad_leds_255_[n.pad][0]) pad_leds_255_[n.pad][0] = r;
+                        if (g > pad_leds_255_[n.pad][1]) pad_leds_255_[n.pad][1] = g;
+                        if (b > pad_leds_255_[n.pad][2]) pad_leds_255_[n.pad][2] = b;
+                    }
+                }
+            }
         } else {
             for (int p = 0; p < kNumPads; ++p) {
                 if (mask & (1u << p)) {
@@ -3016,9 +4264,9 @@ void Engine::update_leds() {
             }
         }
     } else if (screen_ == Screen::Settings) {
-        for (int p = 0; p < 8; ++p) {
+        for (int p = 0; p < 9; ++p) {
             bool active = (p == settings_cursor_);
-            Rgb col = (p == 7) ? Rgb{255, 74, 92} : (p == 6 ? Rgb{255, 186, 40} : Rgb{0, 229, 255});
+            Rgb col = (p == 8) ? Rgb{255, 74, 92} : (p == 7 ? Rgb{255, 186, 40} : Rgb{0, 229, 255});
             float sc = active ? 0.95f : 0.20f;
             pad_leds_255_[p][0] = static_cast<uint8_t>(col.r * sc);
             pad_leds_255_[p][1] = static_cast<uint8_t>(col.g * sc);
@@ -3049,6 +4297,9 @@ void Engine::tick(float dt) {
 
     if (transition_timer_ > 0.0f) {
         transition_timer_ = clampf(transition_timer_ - dt, 0.0f, kTransitionDuration);
+    }
+    if (toast_timer_ > 0.0f) {
+        toast_timer_ = clampf(toast_timer_ - dt, 0.0f, 10.0f);
     }
 
     for (int i = 0; i < kNumLanes; ++i) {
@@ -3081,6 +4332,12 @@ void Engine::tick(float dt) {
         }
         if (m == LessonMode::LayerBuilder && seq_.feedback_timer > 0.0f) {
             seq_.feedback_timer = clampf(seq_.feedback_timer - dt, 0.0f, 2.0f);
+        } else if (m == LessonMode::ChopLab) {
+            if (clab_.feedback_timer > 0.0f) clab_.feedback_timer = clampf(clab_.feedback_timer - dt, 0.0f, 4.0f);
+            if (clab_.preview_timer > 0.0f) clab_.preview_timer = clampf(clab_.preview_timer - dt, 0.0f, 4.0f);
+        } else if (m == LessonMode::ScaleLab) {
+            if (slab_.feedback_timer > 0.0f) slab_.feedback_timer = clampf(slab_.feedback_timer - dt, 0.0f, 4.0f);
+            if (slab_.last_press_timer > 0.0f) slab_.last_press_timer = clampf(slab_.last_press_timer - dt, 0.0f, 2.0f);
         }
         if (!paused_) {
             update_playing(dt);

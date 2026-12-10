@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 ALLOWED_LICENSES = {"CC0-1.0", "MIT", "CC-BY-4.0", "CC-BY-SA-4.0"}
-ALLOWED_MODES = {"beat_highway", "ear_echo", "layer_builder", "shortcut_dojo", "knob_lab", "chop_lab"}
+ALLOWED_MODES = {"beat_highway", "ear_echo", "layer_builder", "shortcut_dojo", "knob_lab", "chop_lab", "scale_lab"}
 ALLOWED_SYNTHS = {
     "kick", "snare", "closed_hat", "open_hat", "clap", "rim",
     "tom_low", "tom_high", "chord1", "chord2", "bass", "perc", "ride",
@@ -23,6 +23,9 @@ ALLOWED_FX_PARAMS = {"lpf", "reso", "hpf", "pan", "gate_rate", "gate_depth"}
 MAX_LESSONS = 24
 MAX_DOJO_POOL = 128
 MAX_KNOB_POOL = 64
+MAX_CHOP_LESSONS = 8
+MAX_CHOP_SLICES = 64
+MAX_SCALE_LESSONS = 8
 MAX_WAV_BYTES = 1024 * 1024
 MAX_TOTAL_KIT_BYTES = 5 * 1024 * 1024
 
@@ -200,6 +203,120 @@ def validate_targets(targets: object, prefix: str, errors: list[str]) -> int:
     return len(targets)
 
 
+def validate_chop(
+    chop: object,
+    defined_slots: set[int],
+    prefix: str,
+    errors: list[str],
+) -> int:
+    """Validate Chop Lab configuration and return slice count."""
+    if not isinstance(chop, dict):
+        errors.append(f"{prefix}: chop must be an object")
+        return 0
+
+    src_slot = chop.get("source_slot")
+    if not is_int(src_slot) or not (0 <= src_slot <= 23):
+        errors.append(f"{prefix} chop: source_slot {src_slot!r} must be integer 0..23")
+    elif defined_slots and src_slot not in defined_slots:
+        errors.append(f"{prefix} chop: source_slot {src_slot} not defined in kit/backing_kit")
+
+    slices = chop.get("slices")
+    if not isinstance(slices, list) or not (1 <= len(slices) <= 8):
+        errors.append(f"{prefix} chop: slices must be a list of 1..8 items")
+        return 0
+
+    for idx, sl in enumerate(slices):
+        if not isinstance(sl, dict):
+            errors.append(f"{prefix} chop.slices[{idx}]: must be an object")
+            continue
+        lbl = sl.get("label")
+        if not isinstance(lbl, str) or not (1 <= len(lbl) <= 11):
+            errors.append(f"{prefix} chop.slices[{idx}]: label must be 1..11 chars")
+        tms = sl.get("target_ms")
+        if not is_num(tms) or not (0.0 <= tms <= 6000.0):
+            errors.append(f"{prefix} chop.slices[{idx}]: target_ms {tms!r} out of [0, 6000]")
+        if "end_ms" in sl:
+            ems = sl["end_ms"]
+            if not is_num(ems) or not (0.0 <= ems <= 6000.0):
+                errors.append(f"{prefix} chop.slices[{idx}]: end_ms {ems!r} out of [0, 6000]")
+            elif is_num(tms) and ems > 0 and ems <= tms:
+                errors.append(f"{prefix} chop.slices[{idx}]: end_ms ({ems}) must exceed target_ms ({tms})")
+        if "init_offset_ms" in sl:
+            oms = sl["init_offset_ms"]
+            if not is_num(oms) or not (-1000.0 <= oms <= 1000.0):
+                errors.append(f"{prefix} chop.slices[{idx}]: init_offset_ms {oms!r} out of [-1000, 1000]")
+            elif is_num(tms) and not (0.0 <= tms + oms <= 6000.0):
+                errors.append(f"{prefix} chop.slices[{idx}]: target_ms + init_offset_ms ({tms + oms}) out of [0, 6000]")
+
+    return len(slices)
+
+
+def validate_scale(
+    scale: object,
+    defined_slots: set[int],
+    prefix: str,
+    errors: list[str],
+) -> None:
+    """Validate 16-Levels Scale Lab configuration."""
+    if not isinstance(scale, dict):
+        errors.append(f"{prefix}: scale must be an object")
+        return
+
+    base_slot = scale.get("base_slot")
+    if not is_int(base_slot) or not (0 <= base_slot <= 23):
+        errors.append(f"{prefix} scale: base_slot {base_slot!r} must be integer 0..23")
+    elif defined_slots and base_slot not in defined_slots:
+        errors.append(f"{prefix} scale: base_slot {base_slot} not defined in kit/backing_kit")
+
+    sname = scale.get("scale_name")
+    if not isinstance(sname, str) or not (1 <= len(sname) <= 19):
+        errors.append(f"{prefix} scale: scale_name must be 1..19 chars")
+
+    rname = scale.get("root_name")
+    if not isinstance(rname, str) or not (1 <= len(rname) <= 5):
+        errors.append(f"{prefix} scale: root_name must be 1..5 chars")
+
+    if "scale_size" in scale:
+        ss = scale["scale_size"]
+        if not is_int(ss) or not (1 <= ss <= 12):
+            errors.append(f"{prefix} scale: scale_size {ss!r} must be 1..12")
+
+    if "monophonic" in scale and not isinstance(scale["monophonic"], bool):
+        errors.append(f"{prefix} scale: monophonic must be boolean")
+
+    chords = scale.get("chords")
+    if not isinstance(chords, list) or not (1 <= len(chords) <= 4):
+        errors.append(f"{prefix} scale: chords must be a list of 1..4 strings")
+    else:
+        for idx, ch in enumerate(chords):
+            if not isinstance(ch, str) or not (1 <= len(ch) <= 9):
+                errors.append(f"{prefix} scale.chords[{idx}]: must be 1..9 chars")
+
+    semis = scale.get("semitones")
+    if not isinstance(semis, list) or len(semis) != 16:
+        errors.append(f"{prefix} scale: semitones must have exactly 16 integers")
+    else:
+        for idx, st in enumerate(semis):
+            if not is_int(st) or not (-36 <= st <= 36):
+                errors.append(f"{prefix} scale.semitones[{idx}]: {st!r} must be int -36..36")
+
+    rpads = scale.get("root_pads")
+    if not isinstance(rpads, list) or not (1 <= len(rpads) <= 16):
+        errors.append(f"{prefix} scale: root_pads must be a list of 1..16 pad indices")
+    else:
+        for idx, p in enumerate(rpads):
+            if not is_int(p) or not (0 <= p <= 15):
+                errors.append(f"{prefix} scale.root_pads[{idx}]: {p!r} must be 0..15")
+
+    fpads = scale.get("fifth_pads")
+    if not isinstance(fpads, list) or len(fpads) > 16:
+        errors.append(f"{prefix} scale: fifth_pads must be a list of 0..16 pad indices")
+    else:
+        for idx, p in enumerate(fpads):
+            if not is_int(p) or not (0 <= p <= 15):
+                errors.append(f"{prefix} scale.fifth_pads[{idx}]: {p!r} must be 0..15")
+
+
 def validate_cartridge(cart_dir: Path) -> tuple[list[str], list[str]]:
     errors: list[str] = []
     warnings: list[str] = []
@@ -258,21 +375,37 @@ def validate_cartridge(cart_dir: Path) -> tuple[list[str], list[str]]:
                 errors.append(f"kit[{idx}]: {sample}: {wav_err}")
 
     # Validate backing_kit WAVs (slots 16..23)
+    seen_backing: set[int] = set()
     for idx, entry in enumerate(data.get("backing_kit", [])):
         slot = entry.get("slot")
-        if not isinstance(slot, int) or not (16 <= slot <= 23):
+        if not is_int(slot) or not (16 <= slot <= 23):
             errors.append(f"backing_kit[{idx}]: slot must be integer 16..23, got {slot!r}")
             continue
+        if slot in seen_backing:
+            errors.append(f"backing_kit[{idx}]: duplicate slot {slot}")
+        seen_backing.add(slot)
+        if "synth_fallback" in entry and entry["synth_fallback"] not in ALLOWED_SYNTHS:
+            errors.append(f"backing_kit[{idx}]: unknown synth_fallback {entry['synth_fallback']!r}")
         sample = entry.get("sample", "")
         if sample:
             wav_path = (cart_dir / sample).resolve()
+            try:
+                wav_path.relative_to(cart_dir.resolve())
+            except ValueError:
+                errors.append(f"backing_kit[{idx}]: sample path escapes cartridge directory: {sample}")
+                continue
             if not wav_path.is_file():
                 errors.append(f"backing_kit[{idx}]: missing WAV file: {sample}")
             else:
-                total_wav_bytes += wav_path.stat().st_size
+                sz = wav_path.stat().st_size
+                total_wav_bytes += sz
+                if sz > MAX_WAV_BYTES:
+                    errors.append(f"backing_kit[{idx}]: {sample} is {sz} bytes (max {MAX_WAV_BYTES})")
                 wav_err = inspect_wav(wav_path)
                 if wav_err:
                     errors.append(f"backing_kit[{idx}]: {sample}: {wav_err}")
+
+    defined_slots = seen_pads | seen_backing
 
     if total_wav_bytes > MAX_TOTAL_KIT_BYTES:
         warnings.append(f"Total kit WAV size is {total_wav_bytes / (1024 * 1024):.2f} MB (recommended <= 5 MB)")
@@ -284,6 +417,9 @@ def validate_cartridge(cart_dir: Path) -> tuple[list[str], list[str]]:
         seen_ids: set[str] = set()
         total_dojo_steps = 0
         total_knob_targets = 0
+        total_chop_lessons = 0
+        total_chop_slices = 0
+        total_scale_lessons = 0
         for lidx, lesson in enumerate(lessons):
             if not isinstance(lesson, dict):
                 errors.append(f"lessons[{lidx}]: must be an object")
@@ -326,6 +462,16 @@ def validate_cartridge(cart_dir: Path) -> tuple[list[str], list[str]]:
                 total_dojo_steps += validate_shortcuts(lesson.get("shortcuts"), prefix, errors)
             elif mode == "knob_lab":
                 total_knob_targets += validate_targets(lesson.get("targets"), prefix, errors)
+            elif mode == "chop_lab":
+                total_chop_lessons += 1
+                sc = validate_chop(lesson.get("chop"), defined_slots, prefix, errors)
+                total_chop_slices += sc
+                max_slice_pad = max(0, sc - 1) if sc > 0 else 7
+                validate_note_list(lesson.get("notes"), "pad", max_slice_pad, 512, 1, max_beat, prefix, errors)
+            elif mode == "scale_lab":
+                total_scale_lessons += 1
+                validate_scale(lesson.get("scale"), defined_slots, prefix, errors)
+                validate_note_list(lesson.get("notes"), "pad", 15, 512, 1, max_beat, prefix, errors)
             else:
                 validate_note_list(lesson.get("notes"), "pad", 15, 512, 1, max_beat, prefix, errors)
 
@@ -333,13 +479,60 @@ def validate_cartridge(cart_dir: Path) -> tuple[list[str], list[str]]:
             errors.append(f"Total shortcut_dojo steps ({total_dojo_steps}) exceeds {MAX_DOJO_POOL}")
         if total_knob_targets > MAX_KNOB_POOL:
             errors.append(f"Total knob_lab targets ({total_knob_targets}) exceeds {MAX_KNOB_POOL}")
+        if total_chop_lessons > MAX_CHOP_LESSONS:
+            errors.append(f"Total chop_lab lessons ({total_chop_lessons}) exceeds {MAX_CHOP_LESSONS}")
+        if total_chop_slices > MAX_CHOP_SLICES:
+            errors.append(f"Total chop_lab slices ({total_chop_slices}) exceeds {MAX_CHOP_SLICES}")
+        if total_scale_lessons > MAX_SCALE_LESSONS:
+            errors.append(f"Total scale_lab lessons ({total_scale_lessons}) exceeds {MAX_SCALE_LESSONS}")
 
     return errors, warnings
 
 
+def validate_index(carts_dir: Path) -> list[str]:
+    """Validate cartridges/index.json manifest if present."""
+    idx_path = carts_dir / "index.json"
+    if not idx_path.is_file():
+        return []
+    errors: list[str] = []
+    try:
+        idx_data = json.loads(idx_path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        return [f"index.json: invalid JSON: {exc}"]
+    entries = idx_data.get("cartridges")
+    if not isinstance(entries, list) or not (1 <= len(entries) <= 8):
+        return ["index.json: cartridges must be a list of 1..8 entries"]
+    for i, entry in enumerate(entries):
+        if not isinstance(entry, dict):
+            errors.append(f"index.json[{i}]: must be an object")
+            continue
+        slug = entry.get("slug", "")
+        if not isinstance(slug, str) or not slug:
+            errors.append(f"index.json[{i}]: missing slug")
+            continue
+        cjson = carts_dir / slug / "cartridge.json"
+        if not cjson.is_file():
+            errors.append(f"index.json[{i}]: missing {slug}/cartridge.json")
+            continue
+        for req in ("title", "author"):
+            if not isinstance(entry.get(req), str) or not entry[req]:
+                errors.append(f"index.json[{i}]: missing {req}")
+    return errors
+
+
 def main() -> int:
-    targets = [Path(p) for p in sys.argv[1:]] or sorted((Path(__file__).resolve().parent.parent / "cartridges").iterdir())
+    carts_dir = Path(__file__).resolve().parent.parent / "cartridges"
+    explicit = len(sys.argv) > 1
+    targets = [Path(p) for p in sys.argv[1:]] or sorted(carts_dir.iterdir())
     failed = False
+    if not explicit:
+        idx_errors = validate_index(carts_dir)
+        if idx_errors:
+            failed = True
+            for e in idx_errors:
+                print(f"[FAIL] index.json: {e}")
+        elif (carts_dir / "index.json").is_file():
+            print("[PASS] index.json: valid cartridge manifest")
     for target in targets:
         if not target.is_dir():
             continue
