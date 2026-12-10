@@ -192,6 +192,7 @@ private:
     void trigger_chop_slice(int slice_idx, uint8_t velocity, bool sloppy_preview);
     void trigger_scale_pad(int pad, uint8_t velocity, bool extra_oct);
     void trigger_dojo_payoff(uint8_t payoff_fx);
+    void start_dojo_drill(bool reset_stage_auto);
     void init_knob_stage(uint16_t stage_idx);
     void apply_knob_lab_fx(bool use_target_preview);
     float get_knob_lab_fx_val(KnobFxParam fx) const;

@@ -119,6 +119,11 @@ def validate_shortcuts(shortcuts: object, prefix: str, errors: list[str]) -> int
             val = step.get(field)
             if not isinstance(val, str) or not (1 <= len(val) <= max_len):
                 errors.append(f"{prefix} shortcut[{idx}]: {field} must be 1..{max_len} chars")
+        for field, max_len in (("what", 90), ("when", 90)):
+            if field in step:
+                val = step.get(field)
+                if not isinstance(val, str) or not (1 <= len(val) <= max_len):
+                    errors.append(f"{prefix} shortcut[{idx}]: {field} must be 1..{max_len} chars")
         btn = step.get("button")
         if btn not in ALLOWED_DOJO_BUTTONS:
             errors.append(f"{prefix} shortcut[{idx}]: invalid button {btn!r}")

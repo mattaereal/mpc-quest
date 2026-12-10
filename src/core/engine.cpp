@@ -72,16 +72,6 @@ uint8_t dojo_stage_for_step(const ShortcutStep& st) {
     return 1;
 }
 
-bool starts_with(const char* s, const char* prefix) {
-    if (!s || !prefix) return false;
-    while (*prefix) {
-        if (*s != *prefix) return false;
-        ++s;
-        ++prefix;
-    }
-    return true;
-}
-
 } // namespace
 
 void Engine::init() {
@@ -195,6 +185,7 @@ void Engine::set_screen(Screen next) {
             const LessonDef& l = cart_.lessons[selected_lesson_];
             mem_zero(&dojo_, sizeof(dojo_));
             dojo_.hearts = 3;
+            dojo_.study_mode = true; // Default to calm Explanation Cards first!
             dojo_stage_manual_ = false;
             if (l.sub_count > 0 && l.sub_offset < cart_.dojo_pool_count) {
                 dojo_.stage = dojo_stage_for_step(cart_.dojo_pool[l.sub_offset]);
@@ -1219,6 +1210,7 @@ void Engine::init_knob_stage(uint16_t stage_idx) {
 void Engine::start_lesson(int idx, bool watch_only) {
     if (idx < 0 || idx >= cart_.lesson_count) return;
     uint8_t intro_dojo_stage = dojo_.stage;
+    bool intro_dojo_study = dojo_.study_mode;
     bool preserve_intro_stage = ((screen_ == Screen::LessonIntro || screen_ == Screen::Playing) &&
                                  idx == selected_lesson_);
     bool prev_dojo_manual = dojo_stage_manual_;
@@ -1264,6 +1256,7 @@ void Engine::start_lesson(int idx, bool watch_only) {
     dojo_.hearts = 3;
     if (l.mode == LessonMode::ShortcutDojo) {
         stats_.total_notes = l.sub_count;
+        dojo_.study_mode = preserve_intro_stage ? intro_dojo_study : true;
         if (preserve_intro_stage && prev_dojo_manual) {
             dojo_.stage = clampi(intro_dojo_stage, 0, 2);
             dojo_stage_manual_ = true;
@@ -1779,16 +1772,40 @@ void Engine::trigger_dojo_payoff(uint8_t payoff_fx) {
     }
 }
 
+void Engine::start_dojo_drill(bool reset_stage_auto) {
+    const LessonDef& l = cart_.lessons[selected_lesson_];
+    uint8_t keep_stage = dojo_.stage;
+    mem_zero(&stats_, sizeof(stats_));
+    stats_.total_notes = l.sub_count;
+    mem_zero(&dojo_, sizeof(dojo_));
+    dojo_.hearts = 3;
+    dojo_.study_mode = false;
+    dojo_.peek_card = false;
+    if (reset_stage_auto && !dojo_stage_manual_) {
+        if (l.sub_count > 0 && l.sub_offset < cart_.dojo_pool_count) {
+            dojo_.stage = dojo_stage_for_step(cart_.dojo_pool[l.sub_offset]);
+        }
+    } else {
+        dojo_.stage = clampi(keep_stage, 0, 2);
+    }
+    audio_.set_filter(filter_cutoff_, 0.18f);
+    audio_.set_slicer(4.0f, 0.0f);
+    song_beat_ = -0.001f;
+    last_click_beat_ = -1;
+    audio_.trigger_click(true, 0.35f);
+    update_leds();
+}
+
 void Engine::handle_dojo_input(Button btn, int physical_pad) {
-    if (dojo_.payoff_active) return;
+    if (dojo_.payoff_active && !dojo_.study_mode) return;
     const LessonDef& l = cart_.lessons[selected_lesson_];
     if (dojo_.step_idx >= l.sub_count) {
-        finish_lesson();
+        if (!dojo_.study_mode) finish_lesson();
         return;
     }
     uint16_t pool_idx = static_cast<uint16_t>(l.sub_offset + dojo_.step_idx);
     if (pool_idx >= cart_.dojo_pool_count) {
-        finish_lesson();
+        if (!dojo_.study_mode) finish_lesson();
         return;
     }
     const ShortcutStep& st = cart_.dojo_pool[pool_idx];
@@ -1800,7 +1817,37 @@ void Engine::handle_dojo_input(Button btn, int physical_pad) {
         : (st.btn != Button::Count && st.btn == btn);
     bool match = target_match && (shift_held_ == st.needs_shift);
 
+    if (dojo_.study_mode) {
+        if (match) {
+            if (dojo_.step_idx < 32) {
+                dojo_.tried_mask |= (1u << dojo_.step_idx);
+            }
+            if (is_pad) {
+                pad_flash_[physical_pad] = 1.0f;
+                pad_flash_grade_[physical_pad] = HitGrade::Perfect;
+            }
+            trigger_dojo_payoff(st.payoff_fx);
+            dojo_.payoff_active = true;
+            dojo_.payoff_timer = 1.6f;
+            str_copy(dojo_.feedback_msg, sizeof(dojo_.feedback_msg), "TRIED! HEAR THE EFFECT");
+            dojo_.feedback_timer = 1.8f;
+        } else {
+            if (target_match && st.needs_shift && !shift_held_) {
+                str_copy(dojo_.feedback_msg, sizeof(dojo_.feedback_msg), "HOLD SHIFT FIRST!");
+            } else if (target_match && !st.needs_shift && shift_held_) {
+                str_copy(dojo_.feedback_msg, sizeof(dojo_.feedback_msg), "RELEASE SHIFT FIRST!");
+            } else {
+                str_copy(dojo_.feedback_msg, sizeof(dojo_.feedback_msg), "TRY: ");
+                str_append(dojo_.feedback_msg, sizeof(dojo_.feedback_msg), st.hint);
+            }
+            dojo_.feedback_timer = 1.4f;
+            audio_.trigger_click(false, 0.28f);
+        }
+        return;
+    }
+
     if (match) {
+        dojo_.peek_card = false;
         save_.total_hits++;
         stats_.combo++;
         if (stats_.combo > stats_.max_combo) stats_.max_combo = stats_.combo;
@@ -1824,11 +1871,23 @@ void Engine::handle_dojo_input(Button btn, int physical_pad) {
 
         trigger_dojo_payoff(st.payoff_fx);
         dojo_.payoff_active = true;
-        dojo_.payoff_timer = 0.65f;
+        dojo_.payoff_timer = 1.15f;
         str_copy(dojo_.feedback_msg, sizeof(dojo_.feedback_msg), "LOCKED! ");
         str_append(dojo_.feedback_msg, sizeof(dojo_.feedback_msg), st.feature);
-        dojo_.feedback_timer = 0.8f;
+        dojo_.feedback_timer = 1.25f;
     } else {
+        if (dojo_.peek_card) {
+            if (target_match && st.needs_shift && !shift_held_) {
+                str_copy(dojo_.feedback_msg, sizeof(dojo_.feedback_msg), "HOLD SHIFT FIRST!");
+            } else {
+                str_copy(dojo_.feedback_msg, sizeof(dojo_.feedback_msg), "TRY: ");
+                str_append(dojo_.feedback_msg, sizeof(dojo_.feedback_msg), st.hint);
+            }
+            dojo_.feedback_timer = 1.2f;
+            audio_.trigger_click(false, 0.28f);
+            return;
+        }
+
         stats_.combo = 0;
         stats_.stray_hits++;
         stats_.last_grade = HitGrade::Miss;
@@ -2067,46 +2126,84 @@ void Engine::on_button(Button btn, bool pressed) {
         return;
     }
 
-    // In Shortcut Dojo Playing: route ALL buttons except Power/SHIFT+STOP/SHIFT+WHEEL/B1/B2/B3 into handle_dojo_input!
+    // In Shortcut Dojo Playing: clean Study Cards browsing OR Drill execution!
     if (screen_ == Screen::Playing &&
         cart_.lessons[selected_lesson_].mode == LessonMode::ShortcutDojo) {
+        const LessonDef& l = cart_.lessons[selected_lesson_];
         if (btn == Button::B1) {
             leave_playing_to_map();
             return;
         }
-        if (btn == Button::B2) {
-            const LessonDef& l = cart_.lessons[selected_lesson_];
-            if (!dojo_.payoff_active && dojo_.step_idx < l.sub_count &&
-                static_cast<uint32_t>(l.sub_offset) + dojo_.step_idx < cart_.dojo_pool_count) {
-                const ShortcutStep& st = cart_.dojo_pool[l.sub_offset + dojo_.step_idx];
-                bool hint_visible = (dojo_.stage == 0) ||
-                                    (dojo_.feedback_timer > 0.0f && starts_with(dojo_.feedback_msg, "HINT:"));
-                if (!hint_visible) {
-                    str_copy(dojo_.feedback_msg, sizeof(dojo_.feedback_msg), "HINT: ");
-                    str_append(dojo_.feedback_msg, sizeof(dojo_.feedback_msg), st.hint);
-                    dojo_.feedback_timer = 3.5f;
-                    audio_.trigger_click(true, 0.3f);
-                } else {
-                    dojo_.step_idx++;
-                    dojo_.step_timer = 0.0f;
+        if (dojo_.study_mode) {
+            if (btn == Button::B2 || btn == Button::Plus) {
+                if (l.sub_count > 0) {
+                    dojo_.step_idx = static_cast<uint16_t>((dojo_.step_idx + 1) % l.sub_count);
+                    dojo_.payoff_active = false;
+                    dojo_.payoff_timer = 0.0f;
                     dojo_.feedback_timer = 0.0f;
                     dojo_.feedback_msg[0] = '\0';
-                    if (dojo_.step_idx >= l.sub_count) {
-                        finish_lesson();
-                        return;
-                    }
-                    if (!dojo_stage_manual_) {
-                        uint8_t next_stage = dojo_stage_for_step(cart_.dojo_pool[l.sub_offset + dojo_.step_idx]);
-                        if (next_stage > dojo_.stage) dojo_.stage = next_stage;
-                    }
-                    audio_.trigger_click(false, 0.3f);
+                    audio_.set_filter(filter_cutoff_, 0.18f);
+                    audio_.set_slicer(4.0f, 0.0f);
+                    audio_.trigger_click(false, 0.24f);
                 }
+                update_leds();
+                return;
+            }
+            if (btn == Button::Minus) {
+                if (l.sub_count > 0) {
+                    dojo_.step_idx = static_cast<uint16_t>((dojo_.step_idx + l.sub_count - 1) % l.sub_count);
+                    dojo_.payoff_active = false;
+                    dojo_.payoff_timer = 0.0f;
+                    dojo_.feedback_timer = 0.0f;
+                    dojo_.feedback_msg[0] = '\0';
+                    audio_.set_filter(filter_cutoff_, 0.18f);
+                    audio_.set_slicer(4.0f, 0.0f);
+                    audio_.trigger_click(false, 0.24f);
+                }
+                update_leds();
+                return;
+            }
+            if (btn == Button::B3 || btn == Button::WheelPush || btn == Button::Play) {
+                start_dojo_drill(true);
+                return;
+            }
+            handle_dojo_input(btn, -1);
+            update_leds();
+            return;
+        }
+
+        // Drill mode
+        if (btn == Button::B2) {
+            if (!dojo_.payoff_active && dojo_.step_idx < l.sub_count &&
+                static_cast<uint32_t>(l.sub_offset) + dojo_.step_idx < cart_.dojo_pool_count) {
+                dojo_.peek_card = !dojo_.peek_card;
+                dojo_.feedback_timer = 0.0f;
+                dojo_.feedback_msg[0] = '\0';
+                audio_.trigger_click(dojo_.peek_card, 0.28f);
             }
             update_leds();
             return;
         }
         if (btn == Button::B3) {
-            start_lesson(selected_lesson_, false);
+            if (dojo_.peek_card) {
+                dojo_.peek_card = false;
+                dojo_.step_idx++;
+                dojo_.step_timer = 0.0f;
+                dojo_.feedback_timer = 0.0f;
+                dojo_.feedback_msg[0] = '\0';
+                if (dojo_.step_idx >= l.sub_count) {
+                    finish_lesson();
+                    return;
+                }
+                if (!dojo_stage_manual_) {
+                    uint8_t next_stage = dojo_stage_for_step(cart_.dojo_pool[l.sub_offset + dojo_.step_idx]);
+                    if (next_stage > dojo_.stage) dojo_.stage = next_stage;
+                }
+                audio_.trigger_click(false, 0.30f);
+                update_leds();
+                return;
+            }
+            start_dojo_drill(false);
             return;
         }
         handle_dojo_input(btn, -1);
@@ -2231,8 +2328,17 @@ void Engine::on_button(Button btn, bool pressed) {
                     save_dirty_ = true;
                     audio_.trigger_click(true, 0.3f);
                 } else if (m == LessonMode::ShortcutDojo) {
-                    dojo_.stage = static_cast<uint8_t>((dojo_.stage + 1) % 3);
-                    dojo_stage_manual_ = true;
+                    if (dojo_.study_mode) {
+                        dojo_.study_mode = false;
+                        dojo_.stage = 0;
+                        dojo_stage_manual_ = true;
+                    } else if (dojo_.stage < 2) {
+                        dojo_.stage++;
+                        dojo_stage_manual_ = true;
+                    } else {
+                        dojo_.study_mode = true;
+                        dojo_stage_manual_ = false;
+                    }
                     audio_.trigger_click(true, 0.3f);
                 } else {
                     toggle_layout();
@@ -3058,6 +3164,39 @@ void Engine::on_encoder(int delta) {
             slab_.feedback_timer = 0.9f;
             audio_.trigger_click(next_oct >= 0, 0.28f);
         }
+    } else if (screen_ == Screen::LessonIntro &&
+               cart_.lessons[selected_lesson_].mode == LessonMode::ShortcutDojo) {
+        int mode_idx = dojo_.study_mode ? 0 : (1 + clampi(dojo_.stage, 0, 2));
+        mode_idx = (mode_idx + (delta > 0 ? 1 : 3)) % 4;
+        if (mode_idx == 0) {
+            dojo_.study_mode = true;
+            dojo_stage_manual_ = false;
+        } else {
+            dojo_.study_mode = false;
+            dojo_.stage = static_cast<uint8_t>(mode_idx - 1);
+            dojo_stage_manual_ = true;
+        }
+        audio_.trigger_click(true, 0.24f);
+        update_leds();
+    } else if (screen_ == Screen::Playing &&
+               cart_.lessons[selected_lesson_].mode == LessonMode::ShortcutDojo) {
+        const LessonDef& l = cart_.lessons[selected_lesson_];
+        if (dojo_.study_mode && l.sub_count > 0) {
+            int step = (delta > 0) ? 1 : -1;
+            dojo_.step_idx = static_cast<uint16_t>((static_cast<int>(dojo_.step_idx) + step + l.sub_count) % l.sub_count);
+            dojo_.payoff_active = false;
+            dojo_.payoff_timer = 0.0f;
+            dojo_.feedback_timer = 0.0f;
+            dojo_.feedback_msg[0] = '\0';
+            audio_.set_filter(filter_cutoff_, 0.18f);
+            audio_.set_slicer(4.0f, 0.0f);
+            audio_.trigger_click(false, 0.22f);
+            update_leds();
+        } else if (!dojo_.study_mode && !dojo_.payoff_active) {
+            dojo_.peek_card = !dojo_.peek_card;
+            audio_.trigger_click(dojo_.peek_card, 0.24f);
+            update_leds();
+        }
     } else if (screen_ == Screen::LessonIntro || screen_ == Screen::Playing) {
         int next = clampi(speed_idx_ + (delta > 0 ? 1 : -1), 0, 2);
         if (next != speed_idx_) {
@@ -3254,6 +3393,30 @@ void Engine::update_playing_layer_builder(float dt) {
 
 void Engine::update_playing_dojo(float dt) {
     const LessonDef& l = cart_.lessons[selected_lesson_];
+
+    if (dojo_.feedback_timer > 0.0f) {
+        dojo_.feedback_timer = clampf(dojo_.feedback_timer - dt, 0.0f, 4.0f);
+    }
+
+    // Calm Study Cards mode: zero background drum noise, zero timer, stay on card after payoff!
+    if (dojo_.study_mode) {
+        if (dojo_.payoff_active) {
+            dojo_.payoff_timer -= dt;
+            if (dojo_.payoff_timer <= 0.0f) {
+                dojo_.payoff_active = false;
+                dojo_.payoff_timer = 0.0f;
+                audio_.set_filter(filter_cutoff_, 0.18f);
+                audio_.set_slicer(4.0f, 0.0f);
+            }
+        }
+        return;
+    }
+
+    // Inline Explanation Card peek during Drill pauses both backing loop and step timer!
+    if (dojo_.peek_card) {
+        return;
+    }
+
     float eff_bpm = l.bpm * speed_scale();
     float beats_per_sec = eff_bpm / 60.0f;
     float loop_beats = static_cast<float>(l.bars * 4);
@@ -3267,10 +3430,6 @@ void Engine::update_playing_dojo(float dt) {
         prev_beat = -0.001f;
     }
     trigger_backing_window(prev_beat, song_beat_);
-
-    if (dojo_.feedback_timer > 0.0f) {
-        dojo_.feedback_timer = clampf(dojo_.feedback_timer - dt, 0.0f, 4.0f);
-    }
 
     if (dojo_.payoff_active) {
         dojo_.payoff_timer -= dt;
@@ -4118,15 +4277,15 @@ void Engine::update_leds() {
                 }
             }
         } else if (l.mode == LessonMode::ShortcutDojo) {
-            if (!dojo_.payoff_active && dojo_.step_idx < l.sub_count &&
+            if ((!dojo_.payoff_active || dojo_.study_mode) && dojo_.step_idx < l.sub_count &&
                 static_cast<uint32_t>(l.sub_offset) + dojo_.step_idx < cart_.dojo_pool_count) {
                 const ShortcutStep& st = cart_.dojo_pool[l.sub_offset + dojo_.step_idx];
-                bool hint_on = (dojo_.feedback_timer > 0.0f && starts_with(dojo_.feedback_msg, "HINT:"));
-                bool lifeline = (dojo_.stage == 0) ||
-                                (dojo_.stage == 1 && dojo_.step_timer >= 2.5f) ||
-                                hint_on;
+                bool lifeline = dojo_.study_mode ||
+                                dojo_.peek_card ||
+                                (dojo_.stage == 0) ||
+                                (dojo_.stage == 1 && dojo_.step_timer >= 2.5f);
                 if (lifeline) {
-                    bool blink_on = (dojo_.stage == 1 && !hint_on)
+                    bool blink_on = (!dojo_.study_mode && !dojo_.peek_card && dojo_.stage == 1)
                         ? ((static_cast<int>(time_sec_ * 6.0f) & 1) == 0)
                         : true;
                     uint8_t br = blink_on ? 255 : 40;

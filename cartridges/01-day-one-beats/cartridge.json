@@ -2734,7 +2734,7 @@
       "id": "dojo-01-essentials",
       "title": "DOJO 1: ESSENTIALS",
       "subtitle": "Browse, Trim, Erase & Project shortcuts",
-      "tip": "3 stages: Studio -> Reflex -> Blitz! Hold SHIFT before P13 or P16.",
+      "tip": "Study the 4 cards first (what & when), then press B3 to drill!",
       "tier": 1,
       "mode": "shortcut_dojo",
       "bpm": 90,
@@ -2748,7 +2748,9 @@
           "button": "sample_select",
           "shift": false,
           "time": 0.0,
-          "payoff": 8
+          "payoff": 8,
+          "what": "Opens your SD card browser to audition and swap sounds on any pad.",
+          "when": "Use whenever a kick, snare, or chord does not fit your beat vibe."
         },
         {
           "scenario": "DEAD AIR ON SAMPLE -> TRIM START!",
@@ -2758,7 +2760,9 @@
           "pad": 12,
           "shift": true,
           "time": 0.0,
-          "payoff": 1
+          "payoff": 1,
+          "what": "Cuts empty silence before a hit so the pad fires with zero delay.",
+          "when": "Use if a sample feels late or sluggish the moment you tap its pad."
         },
         {
           "scenario": "MISSED A PAD HIT -> ERASE IT NOW!",
@@ -2767,7 +2771,9 @@
           "button": "erase",
           "shift": false,
           "time": 7.0,
-          "payoff": 2
+          "payoff": 2,
+          "what": "Hold while the loop plays and hold a pad to wipe mistaken hits.",
+          "when": "Use right after an accidental tap instead of clearing your whole beat."
         },
         {
           "scenario": "BEAT READY -> SAVE / OPEN PROJECT!",
@@ -2777,50 +2783,184 @@
           "pad": 15,
           "shift": true,
           "time": 7.0,
-          "payoff": 9
+          "payoff": 9,
+          "what": "Saves your beat, opens old projects, or mounts the SD card to USB.",
+          "when": "Use often! Always save your beat before powering off or switching kits."
         }
       ],
       "backing": [
-        {"beat": 0.0, "slot": 0, "vel": 116},
-        {"beat": 0.0, "slot": 2, "vel": 84},
-        {"beat": 0.0, "slot": 12, "vel": 86},
-        {"beat": 0.0, "slot": 16, "vel": 94},
-        {"beat": 0.5, "slot": 2, "vel": 72},
-        {"beat": 1.0, "slot": 1, "vel": 110},
-        {"beat": 1.0, "slot": 2, "vel": 84},
-        {"beat": 1.5, "slot": 2, "vel": 72},
-        {"beat": 2.0, "slot": 2, "vel": 84},
-        {"beat": 2.5, "slot": 0, "vel": 110},
-        {"beat": 2.5, "slot": 2, "vel": 74},
-        {"beat": 2.5, "slot": 12, "vel": 70},
-        {"beat": 2.5, "slot": 16, "vel": 82},
-        {"beat": 3.0, "slot": 1, "vel": 110},
-        {"beat": 3.0, "slot": 2, "vel": 84},
-        {"beat": 3.5, "slot": 2, "vel": 76},
-        {"beat": 4.0, "slot": 0, "vel": 116},
-        {"beat": 4.0, "slot": 2, "vel": 84},
-        {"beat": 4.0, "slot": 13, "vel": 86},
-        {"beat": 4.0, "slot": 17, "vel": 94},
-        {"beat": 4.5, "slot": 2, "vel": 72},
-        {"beat": 5.0, "slot": 1, "vel": 110},
-        {"beat": 5.0, "slot": 2, "vel": 84},
-        {"beat": 5.5, "slot": 2, "vel": 72},
-        {"beat": 6.0, "slot": 0, "vel": 102},
-        {"beat": 6.0, "slot": 2, "vel": 84},
-        {"beat": 6.5, "slot": 0, "vel": 110},
-        {"beat": 6.5, "slot": 2, "vel": 74},
-        {"beat": 6.5, "slot": 13, "vel": 70},
-        {"beat": 6.5, "slot": 17, "vel": 82},
-        {"beat": 7.0, "slot": 1, "vel": 112},
-        {"beat": 7.0, "slot": 2, "vel": 84},
-        {"beat": 7.5, "slot": 2, "vel": 78}
+        {
+          "beat": 0.0,
+          "slot": 0,
+          "vel": 116
+        },
+        {
+          "beat": 0.0,
+          "slot": 2,
+          "vel": 84
+        },
+        {
+          "beat": 0.0,
+          "slot": 12,
+          "vel": 86
+        },
+        {
+          "beat": 0.0,
+          "slot": 16,
+          "vel": 94
+        },
+        {
+          "beat": 0.5,
+          "slot": 2,
+          "vel": 72
+        },
+        {
+          "beat": 1.0,
+          "slot": 1,
+          "vel": 110
+        },
+        {
+          "beat": 1.0,
+          "slot": 2,
+          "vel": 84
+        },
+        {
+          "beat": 1.5,
+          "slot": 2,
+          "vel": 72
+        },
+        {
+          "beat": 2.0,
+          "slot": 2,
+          "vel": 84
+        },
+        {
+          "beat": 2.5,
+          "slot": 0,
+          "vel": 110
+        },
+        {
+          "beat": 2.5,
+          "slot": 2,
+          "vel": 74
+        },
+        {
+          "beat": 2.5,
+          "slot": 12,
+          "vel": 70
+        },
+        {
+          "beat": 2.5,
+          "slot": 16,
+          "vel": 82
+        },
+        {
+          "beat": 3.0,
+          "slot": 1,
+          "vel": 110
+        },
+        {
+          "beat": 3.0,
+          "slot": 2,
+          "vel": 84
+        },
+        {
+          "beat": 3.5,
+          "slot": 2,
+          "vel": 76
+        },
+        {
+          "beat": 4.0,
+          "slot": 0,
+          "vel": 116
+        },
+        {
+          "beat": 4.0,
+          "slot": 2,
+          "vel": 84
+        },
+        {
+          "beat": 4.0,
+          "slot": 13,
+          "vel": 86
+        },
+        {
+          "beat": 4.0,
+          "slot": 17,
+          "vel": 94
+        },
+        {
+          "beat": 4.5,
+          "slot": 2,
+          "vel": 72
+        },
+        {
+          "beat": 5.0,
+          "slot": 1,
+          "vel": 110
+        },
+        {
+          "beat": 5.0,
+          "slot": 2,
+          "vel": 84
+        },
+        {
+          "beat": 5.5,
+          "slot": 2,
+          "vel": 72
+        },
+        {
+          "beat": 6.0,
+          "slot": 0,
+          "vel": 102
+        },
+        {
+          "beat": 6.0,
+          "slot": 2,
+          "vel": 84
+        },
+        {
+          "beat": 6.5,
+          "slot": 0,
+          "vel": 110
+        },
+        {
+          "beat": 6.5,
+          "slot": 2,
+          "vel": 74
+        },
+        {
+          "beat": 6.5,
+          "slot": 13,
+          "vel": 70
+        },
+        {
+          "beat": 6.5,
+          "slot": 17,
+          "vel": 82
+        },
+        {
+          "beat": 7.0,
+          "slot": 1,
+          "vel": 112
+        },
+        {
+          "beat": 7.0,
+          "slot": 2,
+          "vel": 84
+        },
+        {
+          "beat": 7.5,
+          "slot": 2,
+          "vel": 78
+        }
       ]
     },
     {
       "id": "dojo-02-pocket-chops",
       "title": "DOJO 2: POCKET & CHOPS",
       "subtitle": "Full Lvl, Note Repeat, Chop & Quantize",
-      "tip": "Beatmaker speed: SHIFT+P1 Full Level, Repeat, Chop & SHIFT+P14.",
+      "tip": "Learn Full Level, Note Repeat, Chop & Quantize, then drill them!",
       "tier": 2,
       "mode": "shortcut_dojo",
       "bpm": 94,
@@ -2835,7 +2975,9 @@
           "pad": 0,
           "shift": true,
           "time": 0.0,
-          "payoff": 0
+          "payoff": 0,
+          "what": "Plays every pad hit at max volume, no matter how softly you tap.",
+          "when": "Use on kicks and snares so every hit punches evenly through the mix."
         },
         {
           "scenario": "FAST TRAP HATS -> HOLD NOTE REPEAT",
@@ -2844,7 +2986,9 @@
           "button": "note_repeat",
           "shift": false,
           "time": 7.0,
-          "payoff": 3
+          "payoff": 3,
+          "what": "Hold with a pad to trigger tight 1/8, 1/16, or 1/32 rhythmic rolls.",
+          "when": "Use for trap hi-hat rolls or snare builds without fast finger drumming."
         },
         {
           "scenario": "LONG RHODES LOOP -> SLICE TO PADS!",
@@ -2853,7 +2997,9 @@
           "button": "chop",
           "shift": false,
           "time": 7.0,
-          "payoff": 4
+          "payoff": 4,
+          "what": "Slices one long melody or drum loop into pieces mapped across pads.",
+          "when": "Use to rearrange a loop into your own fresh flip instead of looping it."
         },
         {
           "scenario": "DRUMS OFF-GRID -> QUANTIZE TIMING!",
@@ -2863,50 +3009,184 @@
           "pad": 13,
           "shift": true,
           "time": 4.5,
-          "payoff": 10
+          "payoff": 10,
+          "what": "Snaps early or late drum hits onto the beat grid, or adds Swing.",
+          "when": "Use right after recording drums if your timing drifts slightly off beat."
         }
       ],
       "backing": [
-        {"beat": 0.0, "slot": 0, "vel": 118},
-        {"beat": 0.0, "slot": 2, "vel": 82},
-        {"beat": 0.0, "slot": 12, "vel": 88},
-        {"beat": 0.0, "slot": 16, "vel": 96},
-        {"beat": 0.5, "slot": 2, "vel": 72},
-        {"beat": 1.0, "slot": 1, "vel": 112},
-        {"beat": 1.0, "slot": 2, "vel": 82},
-        {"beat": 1.5, "slot": 2, "vel": 72},
-        {"beat": 2.0, "slot": 2, "vel": 82},
-        {"beat": 2.5, "slot": 0, "vel": 110},
-        {"beat": 2.5, "slot": 2, "vel": 74},
-        {"beat": 2.5, "slot": 14, "vel": 82},
-        {"beat": 2.5, "slot": 18, "vel": 88},
-        {"beat": 3.0, "slot": 1, "vel": 112},
-        {"beat": 3.0, "slot": 2, "vel": 82},
-        {"beat": 3.5, "slot": 2, "vel": 76},
-        {"beat": 4.0, "slot": 0, "vel": 118},
-        {"beat": 4.0, "slot": 2, "vel": 82},
-        {"beat": 4.0, "slot": 13, "vel": 88},
-        {"beat": 4.0, "slot": 17, "vel": 96},
-        {"beat": 4.5, "slot": 2, "vel": 72},
-        {"beat": 5.0, "slot": 1, "vel": 112},
-        {"beat": 5.0, "slot": 2, "vel": 82},
-        {"beat": 5.5, "slot": 2, "vel": 72},
-        {"beat": 6.0, "slot": 0, "vel": 102},
-        {"beat": 6.0, "slot": 2, "vel": 82},
-        {"beat": 6.5, "slot": 0, "vel": 112},
-        {"beat": 6.5, "slot": 2, "vel": 74},
-        {"beat": 6.5, "slot": 15, "vel": 82},
-        {"beat": 6.5, "slot": 19, "vel": 88},
-        {"beat": 7.0, "slot": 1, "vel": 112},
-        {"beat": 7.0, "slot": 2, "vel": 82},
-        {"beat": 7.5, "slot": 2, "vel": 78}
+        {
+          "beat": 0.0,
+          "slot": 0,
+          "vel": 118
+        },
+        {
+          "beat": 0.0,
+          "slot": 2,
+          "vel": 82
+        },
+        {
+          "beat": 0.0,
+          "slot": 12,
+          "vel": 88
+        },
+        {
+          "beat": 0.0,
+          "slot": 16,
+          "vel": 96
+        },
+        {
+          "beat": 0.5,
+          "slot": 2,
+          "vel": 72
+        },
+        {
+          "beat": 1.0,
+          "slot": 1,
+          "vel": 112
+        },
+        {
+          "beat": 1.0,
+          "slot": 2,
+          "vel": 82
+        },
+        {
+          "beat": 1.5,
+          "slot": 2,
+          "vel": 72
+        },
+        {
+          "beat": 2.0,
+          "slot": 2,
+          "vel": 82
+        },
+        {
+          "beat": 2.5,
+          "slot": 0,
+          "vel": 110
+        },
+        {
+          "beat": 2.5,
+          "slot": 2,
+          "vel": 74
+        },
+        {
+          "beat": 2.5,
+          "slot": 14,
+          "vel": 82
+        },
+        {
+          "beat": 2.5,
+          "slot": 18,
+          "vel": 88
+        },
+        {
+          "beat": 3.0,
+          "slot": 1,
+          "vel": 112
+        },
+        {
+          "beat": 3.0,
+          "slot": 2,
+          "vel": 82
+        },
+        {
+          "beat": 3.5,
+          "slot": 2,
+          "vel": 76
+        },
+        {
+          "beat": 4.0,
+          "slot": 0,
+          "vel": 118
+        },
+        {
+          "beat": 4.0,
+          "slot": 2,
+          "vel": 82
+        },
+        {
+          "beat": 4.0,
+          "slot": 13,
+          "vel": 88
+        },
+        {
+          "beat": 4.0,
+          "slot": 17,
+          "vel": 96
+        },
+        {
+          "beat": 4.5,
+          "slot": 2,
+          "vel": 72
+        },
+        {
+          "beat": 5.0,
+          "slot": 1,
+          "vel": 112
+        },
+        {
+          "beat": 5.0,
+          "slot": 2,
+          "vel": 82
+        },
+        {
+          "beat": 5.5,
+          "slot": 2,
+          "vel": 72
+        },
+        {
+          "beat": 6.0,
+          "slot": 0,
+          "vel": 102
+        },
+        {
+          "beat": 6.0,
+          "slot": 2,
+          "vel": 82
+        },
+        {
+          "beat": 6.5,
+          "slot": 0,
+          "vel": 112
+        },
+        {
+          "beat": 6.5,
+          "slot": 2,
+          "vel": 74
+        },
+        {
+          "beat": 6.5,
+          "slot": 15,
+          "vel": 82
+        },
+        {
+          "beat": 6.5,
+          "slot": 19,
+          "vel": 88
+        },
+        {
+          "beat": 7.0,
+          "slot": 1,
+          "vel": 112
+        },
+        {
+          "beat": 7.0,
+          "slot": 2,
+          "vel": 82
+        },
+        {
+          "beat": 7.5,
+          "slot": 2,
+          "vel": 78
+        }
       ]
     },
     {
       "id": "dojo-03-pro-14x",
       "title": "DOJO 3: PRO WORKFLOW",
       "subtitle": "16 Levels, Double Seq, Mute & Resample",
-      "tip": "MPC Sample 1.4.0.8 power moves: 16 Levels, Mute, SHIFT+P3 & SHIFT+P11.",
+      "tip": "Master 16 Levels, Double Seq, Mute & 1.4 Resample via cards + drill!",
       "tier": 3,
       "mode": "shortcut_dojo",
       "bpm": 98,
@@ -2920,7 +3200,9 @@
           "button": "sixteen_levels",
           "shift": false,
           "time": 7.0,
-          "payoff": 5
+          "payoff": 5,
+          "what": "Spreads one pad across all 16 pads in rising pitches or velocities.",
+          "when": "Use on an 808 or bass shot to play a full bassline across the pads."
         },
         {
           "scenario": "2-BAR LOOP TOO SHORT -> DOUBLE SEQ",
@@ -2930,7 +3212,9 @@
           "pad": 2,
           "shift": true,
           "time": 7.0,
-          "payoff": 11
+          "payoff": 11,
+          "what": "Copies your 2-bar loop into 4 bars so you can add a new variation.",
+          "when": "Use when a short loop feels repetitive and needs a bar-4 turnaround."
         },
         {
           "scenario": "DROP THE KICK FOR THE BREAKDOWN!",
@@ -2939,7 +3223,9 @@
           "button": "mute",
           "shift": false,
           "time": 4.5,
-          "payoff": 6
+          "payoff": 6,
+          "what": "Silences individual pads live while the rest of your beat keeps going.",
+          "when": "Use during playback to drop the kick or melody before a chorus hits."
         },
         {
           "scenario": "PRINT FX & CHOPS -> RESAMPLE PAD!",
@@ -2949,45 +3235,187 @@
           "pad": 10,
           "shift": true,
           "time": 4.5,
-          "payoff": 12
+          "payoff": 12,
+          "what": "Records your chops and live FX onto one clean pad (MPC 1.4 feature).",
+          "when": "Use after tweaking Knob FX to bake the sound and free up FX slots."
         }
       ],
       "backing": [
-        {"beat": 0.0, "slot": 0, "vel": 118},
-        {"beat": 0.0, "slot": 2, "vel": 84},
-        {"beat": 0.0, "slot": 12, "vel": 88},
-        {"beat": 0.0, "slot": 16, "vel": 96},
-        {"beat": 0.5, "slot": 2, "vel": 72},
-        {"beat": 1.0, "slot": 1, "vel": 114},
-        {"beat": 1.0, "slot": 2, "vel": 84},
-        {"beat": 1.5, "slot": 2, "vel": 72},
-        {"beat": 1.75, "slot": 9, "vel": 72},
-        {"beat": 2.0, "slot": 2, "vel": 84},
-        {"beat": 2.5, "slot": 0, "vel": 112},
-        {"beat": 2.5, "slot": 2, "vel": 74},
-        {"beat": 2.5, "slot": 14, "vel": 80},
-        {"beat": 2.5, "slot": 18, "vel": 88},
-        {"beat": 3.0, "slot": 1, "vel": 114},
-        {"beat": 3.0, "slot": 2, "vel": 84},
-        {"beat": 3.5, "slot": 2, "vel": 78},
-        {"beat": 4.0, "slot": 0, "vel": 118},
-        {"beat": 4.0, "slot": 2, "vel": 84},
-        {"beat": 4.0, "slot": 13, "vel": 88},
-        {"beat": 4.0, "slot": 17, "vel": 96},
-        {"beat": 4.5, "slot": 2, "vel": 72},
-        {"beat": 5.0, "slot": 1, "vel": 114},
-        {"beat": 5.0, "slot": 2, "vel": 84},
-        {"beat": 5.5, "slot": 2, "vel": 72},
-        {"beat": 5.75, "slot": 9, "vel": 74},
-        {"beat": 6.0, "slot": 0, "vel": 104},
-        {"beat": 6.0, "slot": 2, "vel": 84},
-        {"beat": 6.5, "slot": 0, "vel": 112},
-        {"beat": 6.5, "slot": 2, "vel": 74},
-        {"beat": 6.5, "slot": 15, "vel": 80},
-        {"beat": 6.5, "slot": 19, "vel": 88},
-        {"beat": 7.0, "slot": 1, "vel": 114},
-        {"beat": 7.0, "slot": 2, "vel": 84},
-        {"beat": 7.5, "slot": 2, "vel": 78}
+        {
+          "beat": 0.0,
+          "slot": 0,
+          "vel": 118
+        },
+        {
+          "beat": 0.0,
+          "slot": 2,
+          "vel": 84
+        },
+        {
+          "beat": 0.0,
+          "slot": 12,
+          "vel": 88
+        },
+        {
+          "beat": 0.0,
+          "slot": 16,
+          "vel": 96
+        },
+        {
+          "beat": 0.5,
+          "slot": 2,
+          "vel": 72
+        },
+        {
+          "beat": 1.0,
+          "slot": 1,
+          "vel": 114
+        },
+        {
+          "beat": 1.0,
+          "slot": 2,
+          "vel": 84
+        },
+        {
+          "beat": 1.5,
+          "slot": 2,
+          "vel": 72
+        },
+        {
+          "beat": 1.75,
+          "slot": 9,
+          "vel": 72
+        },
+        {
+          "beat": 2.0,
+          "slot": 2,
+          "vel": 84
+        },
+        {
+          "beat": 2.5,
+          "slot": 0,
+          "vel": 112
+        },
+        {
+          "beat": 2.5,
+          "slot": 2,
+          "vel": 74
+        },
+        {
+          "beat": 2.5,
+          "slot": 14,
+          "vel": 80
+        },
+        {
+          "beat": 2.5,
+          "slot": 18,
+          "vel": 88
+        },
+        {
+          "beat": 3.0,
+          "slot": 1,
+          "vel": 114
+        },
+        {
+          "beat": 3.0,
+          "slot": 2,
+          "vel": 84
+        },
+        {
+          "beat": 3.5,
+          "slot": 2,
+          "vel": 78
+        },
+        {
+          "beat": 4.0,
+          "slot": 0,
+          "vel": 118
+        },
+        {
+          "beat": 4.0,
+          "slot": 2,
+          "vel": 84
+        },
+        {
+          "beat": 4.0,
+          "slot": 13,
+          "vel": 88
+        },
+        {
+          "beat": 4.0,
+          "slot": 17,
+          "vel": 96
+        },
+        {
+          "beat": 4.5,
+          "slot": 2,
+          "vel": 72
+        },
+        {
+          "beat": 5.0,
+          "slot": 1,
+          "vel": 114
+        },
+        {
+          "beat": 5.0,
+          "slot": 2,
+          "vel": 84
+        },
+        {
+          "beat": 5.5,
+          "slot": 2,
+          "vel": 72
+        },
+        {
+          "beat": 5.75,
+          "slot": 9,
+          "vel": 74
+        },
+        {
+          "beat": 6.0,
+          "slot": 0,
+          "vel": 104
+        },
+        {
+          "beat": 6.0,
+          "slot": 2,
+          "vel": 84
+        },
+        {
+          "beat": 6.5,
+          "slot": 0,
+          "vel": 112
+        },
+        {
+          "beat": 6.5,
+          "slot": 2,
+          "vel": 74
+        },
+        {
+          "beat": 6.5,
+          "slot": 15,
+          "vel": 80
+        },
+        {
+          "beat": 6.5,
+          "slot": 19,
+          "vel": 88
+        },
+        {
+          "beat": 7.0,
+          "slot": 1,
+          "vel": 114
+        },
+        {
+          "beat": 7.0,
+          "slot": 2,
+          "vel": 84
+        },
+        {
+          "beat": 7.5,
+          "slot": 2,
+          "vel": 78
+        }
       ]
     },
     {
@@ -3035,39 +3463,171 @@
         }
       ],
       "backing": [
-        {"beat": 0.0, "slot": 0, "vel": 116},
-        {"beat": 0.0, "slot": 2, "vel": 90},
-        {"beat": 0.0, "slot": 12, "vel": 88},
-        {"beat": 0.0, "slot": 16, "vel": 96},
-        {"beat": 0.5, "slot": 2, "vel": 78},
-        {"beat": 1.0, "slot": 1, "vel": 112},
-        {"beat": 1.0, "slot": 2, "vel": 88},
-        {"beat": 1.5, "slot": 2, "vel": 78},
-        {"beat": 2.0, "slot": 2, "vel": 88},
-        {"beat": 2.5, "slot": 0, "vel": 110},
-        {"beat": 2.5, "slot": 2, "vel": 80},
-        {"beat": 2.5, "slot": 12, "vel": 72},
-        {"beat": 2.5, "slot": 16, "vel": 84},
-        {"beat": 3.0, "slot": 1, "vel": 112},
-        {"beat": 3.0, "slot": 2, "vel": 88},
-        {"beat": 3.5, "slot": 2, "vel": 84},
-        {"beat": 4.0, "slot": 0, "vel": 116},
-        {"beat": 4.0, "slot": 2, "vel": 90},
-        {"beat": 4.0, "slot": 13, "vel": 88},
-        {"beat": 4.0, "slot": 17, "vel": 96},
-        {"beat": 4.5, "slot": 2, "vel": 78},
-        {"beat": 5.0, "slot": 1, "vel": 112},
-        {"beat": 5.0, "slot": 2, "vel": 88},
-        {"beat": 5.5, "slot": 2, "vel": 78},
-        {"beat": 6.0, "slot": 0, "vel": 104},
-        {"beat": 6.0, "slot": 2, "vel": 88},
-        {"beat": 6.5, "slot": 0, "vel": 112},
-        {"beat": 6.5, "slot": 2, "vel": 80},
-        {"beat": 6.5, "slot": 13, "vel": 72},
-        {"beat": 6.5, "slot": 17, "vel": 84},
-        {"beat": 7.0, "slot": 1, "vel": 112},
-        {"beat": 7.0, "slot": 2, "vel": 88},
-        {"beat": 7.5, "slot": 2, "vel": 86}
+        {
+          "beat": 0.0,
+          "slot": 0,
+          "vel": 116
+        },
+        {
+          "beat": 0.0,
+          "slot": 2,
+          "vel": 90
+        },
+        {
+          "beat": 0.0,
+          "slot": 12,
+          "vel": 88
+        },
+        {
+          "beat": 0.0,
+          "slot": 16,
+          "vel": 96
+        },
+        {
+          "beat": 0.5,
+          "slot": 2,
+          "vel": 78
+        },
+        {
+          "beat": 1.0,
+          "slot": 1,
+          "vel": 112
+        },
+        {
+          "beat": 1.0,
+          "slot": 2,
+          "vel": 88
+        },
+        {
+          "beat": 1.5,
+          "slot": 2,
+          "vel": 78
+        },
+        {
+          "beat": 2.0,
+          "slot": 2,
+          "vel": 88
+        },
+        {
+          "beat": 2.5,
+          "slot": 0,
+          "vel": 110
+        },
+        {
+          "beat": 2.5,
+          "slot": 2,
+          "vel": 80
+        },
+        {
+          "beat": 2.5,
+          "slot": 12,
+          "vel": 72
+        },
+        {
+          "beat": 2.5,
+          "slot": 16,
+          "vel": 84
+        },
+        {
+          "beat": 3.0,
+          "slot": 1,
+          "vel": 112
+        },
+        {
+          "beat": 3.0,
+          "slot": 2,
+          "vel": 88
+        },
+        {
+          "beat": 3.5,
+          "slot": 2,
+          "vel": 84
+        },
+        {
+          "beat": 4.0,
+          "slot": 0,
+          "vel": 116
+        },
+        {
+          "beat": 4.0,
+          "slot": 2,
+          "vel": 90
+        },
+        {
+          "beat": 4.0,
+          "slot": 13,
+          "vel": 88
+        },
+        {
+          "beat": 4.0,
+          "slot": 17,
+          "vel": 96
+        },
+        {
+          "beat": 4.5,
+          "slot": 2,
+          "vel": 78
+        },
+        {
+          "beat": 5.0,
+          "slot": 1,
+          "vel": 112
+        },
+        {
+          "beat": 5.0,
+          "slot": 2,
+          "vel": 88
+        },
+        {
+          "beat": 5.5,
+          "slot": 2,
+          "vel": 78
+        },
+        {
+          "beat": 6.0,
+          "slot": 0,
+          "vel": 104
+        },
+        {
+          "beat": 6.0,
+          "slot": 2,
+          "vel": 88
+        },
+        {
+          "beat": 6.5,
+          "slot": 0,
+          "vel": 112
+        },
+        {
+          "beat": 6.5,
+          "slot": 2,
+          "vel": 80
+        },
+        {
+          "beat": 6.5,
+          "slot": 13,
+          "vel": 72
+        },
+        {
+          "beat": 6.5,
+          "slot": 17,
+          "vel": 84
+        },
+        {
+          "beat": 7.0,
+          "slot": 1,
+          "vel": 112
+        },
+        {
+          "beat": 7.0,
+          "slot": 2,
+          "vel": 88
+        },
+        {
+          "beat": 7.5,
+          "slot": 2,
+          "vel": 86
+        }
       ]
     },
     {
@@ -3102,36 +3662,156 @@
         }
       ],
       "backing": [
-        {"beat": 0.0, "slot": 0, "vel": 118},
-        {"beat": 0.0, "slot": 12, "vel": 88},
-        {"beat": 0.0, "slot": 16, "vel": 100},
-        {"beat": 0.5, "slot": 2, "vel": 88},
-        {"beat": 1.0, "slot": 0, "vel": 112},
-        {"beat": 1.0, "slot": 5, "vel": 108},
-        {"beat": 1.5, "slot": 2, "vel": 88},
-        {"beat": 1.5, "slot": 16, "vel": 88},
-        {"beat": 2.0, "slot": 0, "vel": 114},
-        {"beat": 2.0, "slot": 12, "vel": 82},
-        {"beat": 2.5, "slot": 2, "vel": 88},
-        {"beat": 3.0, "slot": 0, "vel": 112},
-        {"beat": 3.0, "slot": 5, "vel": 108},
-        {"beat": 3.0, "slot": 16, "vel": 92},
-        {"beat": 3.5, "slot": 2, "vel": 92},
-        {"beat": 4.0, "slot": 0, "vel": 118},
-        {"beat": 4.0, "slot": 13, "vel": 88},
-        {"beat": 4.0, "slot": 17, "vel": 100},
-        {"beat": 4.5, "slot": 2, "vel": 88},
-        {"beat": 5.0, "slot": 0, "vel": 112},
-        {"beat": 5.0, "slot": 5, "vel": 108},
-        {"beat": 5.5, "slot": 2, "vel": 88},
-        {"beat": 5.5, "slot": 17, "vel": 88},
-        {"beat": 6.0, "slot": 0, "vel": 114},
-        {"beat": 6.0, "slot": 13, "vel": 82},
-        {"beat": 6.5, "slot": 2, "vel": 88},
-        {"beat": 7.0, "slot": 0, "vel": 112},
-        {"beat": 7.0, "slot": 5, "vel": 108},
-        {"beat": 7.0, "slot": 17, "vel": 92},
-        {"beat": 7.5, "slot": 2, "vel": 94}
+        {
+          "beat": 0.0,
+          "slot": 0,
+          "vel": 118
+        },
+        {
+          "beat": 0.0,
+          "slot": 12,
+          "vel": 88
+        },
+        {
+          "beat": 0.0,
+          "slot": 16,
+          "vel": 100
+        },
+        {
+          "beat": 0.5,
+          "slot": 2,
+          "vel": 88
+        },
+        {
+          "beat": 1.0,
+          "slot": 0,
+          "vel": 112
+        },
+        {
+          "beat": 1.0,
+          "slot": 5,
+          "vel": 108
+        },
+        {
+          "beat": 1.5,
+          "slot": 2,
+          "vel": 88
+        },
+        {
+          "beat": 1.5,
+          "slot": 16,
+          "vel": 88
+        },
+        {
+          "beat": 2.0,
+          "slot": 0,
+          "vel": 114
+        },
+        {
+          "beat": 2.0,
+          "slot": 12,
+          "vel": 82
+        },
+        {
+          "beat": 2.5,
+          "slot": 2,
+          "vel": 88
+        },
+        {
+          "beat": 3.0,
+          "slot": 0,
+          "vel": 112
+        },
+        {
+          "beat": 3.0,
+          "slot": 5,
+          "vel": 108
+        },
+        {
+          "beat": 3.0,
+          "slot": 16,
+          "vel": 92
+        },
+        {
+          "beat": 3.5,
+          "slot": 2,
+          "vel": 92
+        },
+        {
+          "beat": 4.0,
+          "slot": 0,
+          "vel": 118
+        },
+        {
+          "beat": 4.0,
+          "slot": 13,
+          "vel": 88
+        },
+        {
+          "beat": 4.0,
+          "slot": 17,
+          "vel": 100
+        },
+        {
+          "beat": 4.5,
+          "slot": 2,
+          "vel": 88
+        },
+        {
+          "beat": 5.0,
+          "slot": 0,
+          "vel": 112
+        },
+        {
+          "beat": 5.0,
+          "slot": 5,
+          "vel": 108
+        },
+        {
+          "beat": 5.5,
+          "slot": 2,
+          "vel": 88
+        },
+        {
+          "beat": 5.5,
+          "slot": 17,
+          "vel": 88
+        },
+        {
+          "beat": 6.0,
+          "slot": 0,
+          "vel": 114
+        },
+        {
+          "beat": 6.0,
+          "slot": 13,
+          "vel": 82
+        },
+        {
+          "beat": 6.5,
+          "slot": 2,
+          "vel": 88
+        },
+        {
+          "beat": 7.0,
+          "slot": 0,
+          "vel": 112
+        },
+        {
+          "beat": 7.0,
+          "slot": 5,
+          "vel": 108
+        },
+        {
+          "beat": 7.0,
+          "slot": 17,
+          "vel": 92
+        },
+        {
+          "beat": 7.5,
+          "slot": 2,
+          "vel": 94
+        }
       ]
     },
     {
@@ -3179,39 +3859,171 @@
         }
       ],
       "backing": [
-        {"beat": 0.0, "slot": 0, "vel": 120},
-        {"beat": 0.0, "slot": 2, "vel": 88},
-        {"beat": 0.0, "slot": 12, "vel": 86},
-        {"beat": 0.0, "slot": 16, "vel": 104},
-        {"beat": 0.5, "slot": 2, "vel": 76},
-        {"beat": 1.0, "slot": 1, "vel": 114},
-        {"beat": 1.0, "slot": 2, "vel": 88},
-        {"beat": 1.5, "slot": 2, "vel": 76},
-        {"beat": 2.0, "slot": 2, "vel": 88},
-        {"beat": 2.5, "slot": 0, "vel": 114},
-        {"beat": 2.5, "slot": 2, "vel": 78},
-        {"beat": 2.5, "slot": 14, "vel": 78},
-        {"beat": 2.5, "slot": 18, "vel": 94},
-        {"beat": 3.0, "slot": 1, "vel": 114},
-        {"beat": 3.0, "slot": 2, "vel": 88},
-        {"beat": 3.5, "slot": 2, "vel": 82},
-        {"beat": 4.0, "slot": 0, "vel": 120},
-        {"beat": 4.0, "slot": 2, "vel": 88},
-        {"beat": 4.0, "slot": 13, "vel": 86},
-        {"beat": 4.0, "slot": 17, "vel": 104},
-        {"beat": 4.5, "slot": 2, "vel": 76},
-        {"beat": 5.0, "slot": 1, "vel": 114},
-        {"beat": 5.0, "slot": 2, "vel": 88},
-        {"beat": 5.5, "slot": 2, "vel": 76},
-        {"beat": 6.0, "slot": 0, "vel": 108},
-        {"beat": 6.0, "slot": 2, "vel": 88},
-        {"beat": 6.5, "slot": 0, "vel": 114},
-        {"beat": 6.5, "slot": 2, "vel": 78},
-        {"beat": 6.5, "slot": 15, "vel": 78},
-        {"beat": 6.5, "slot": 19, "vel": 94},
-        {"beat": 7.0, "slot": 1, "vel": 114},
-        {"beat": 7.0, "slot": 2, "vel": 88},
-        {"beat": 7.5, "slot": 2, "vel": 84}
+        {
+          "beat": 0.0,
+          "slot": 0,
+          "vel": 120
+        },
+        {
+          "beat": 0.0,
+          "slot": 2,
+          "vel": 88
+        },
+        {
+          "beat": 0.0,
+          "slot": 12,
+          "vel": 86
+        },
+        {
+          "beat": 0.0,
+          "slot": 16,
+          "vel": 104
+        },
+        {
+          "beat": 0.5,
+          "slot": 2,
+          "vel": 76
+        },
+        {
+          "beat": 1.0,
+          "slot": 1,
+          "vel": 114
+        },
+        {
+          "beat": 1.0,
+          "slot": 2,
+          "vel": 88
+        },
+        {
+          "beat": 1.5,
+          "slot": 2,
+          "vel": 76
+        },
+        {
+          "beat": 2.0,
+          "slot": 2,
+          "vel": 88
+        },
+        {
+          "beat": 2.5,
+          "slot": 0,
+          "vel": 114
+        },
+        {
+          "beat": 2.5,
+          "slot": 2,
+          "vel": 78
+        },
+        {
+          "beat": 2.5,
+          "slot": 14,
+          "vel": 78
+        },
+        {
+          "beat": 2.5,
+          "slot": 18,
+          "vel": 94
+        },
+        {
+          "beat": 3.0,
+          "slot": 1,
+          "vel": 114
+        },
+        {
+          "beat": 3.0,
+          "slot": 2,
+          "vel": 88
+        },
+        {
+          "beat": 3.5,
+          "slot": 2,
+          "vel": 82
+        },
+        {
+          "beat": 4.0,
+          "slot": 0,
+          "vel": 120
+        },
+        {
+          "beat": 4.0,
+          "slot": 2,
+          "vel": 88
+        },
+        {
+          "beat": 4.0,
+          "slot": 13,
+          "vel": 86
+        },
+        {
+          "beat": 4.0,
+          "slot": 17,
+          "vel": 104
+        },
+        {
+          "beat": 4.5,
+          "slot": 2,
+          "vel": 76
+        },
+        {
+          "beat": 5.0,
+          "slot": 1,
+          "vel": 114
+        },
+        {
+          "beat": 5.0,
+          "slot": 2,
+          "vel": 88
+        },
+        {
+          "beat": 5.5,
+          "slot": 2,
+          "vel": 76
+        },
+        {
+          "beat": 6.0,
+          "slot": 0,
+          "vel": 108
+        },
+        {
+          "beat": 6.0,
+          "slot": 2,
+          "vel": 88
+        },
+        {
+          "beat": 6.5,
+          "slot": 0,
+          "vel": 114
+        },
+        {
+          "beat": 6.5,
+          "slot": 2,
+          "vel": 78
+        },
+        {
+          "beat": 6.5,
+          "slot": 15,
+          "vel": 78
+        },
+        {
+          "beat": 6.5,
+          "slot": 19,
+          "vel": 94
+        },
+        {
+          "beat": 7.0,
+          "slot": 1,
+          "vel": 114
+        },
+        {
+          "beat": 7.0,
+          "slot": 2,
+          "vel": 88
+        },
+        {
+          "beat": 7.5,
+          "slot": 2,
+          "vel": 84
+        }
       ]
     },
     {
@@ -3259,37 +4071,161 @@
         }
       ],
       "backing": [
-        {"beat": 0.0, "slot": 0, "vel": 116},
-        {"beat": 0.0, "slot": 2, "vel": 88},
-        {"beat": 0.0, "slot": 12, "vel": 88},
-        {"beat": 0.0, "slot": 16, "vel": 96},
-        {"beat": 0.5, "slot": 2, "vel": 76},
-        {"beat": 1.0, "slot": 1, "vel": 112},
-        {"beat": 1.0, "slot": 2, "vel": 88},
-        {"beat": 1.5, "slot": 9, "vel": 80},
-        {"beat": 2.0, "slot": 2, "vel": 88},
-        {"beat": 2.5, "slot": 0, "vel": 110},
-        {"beat": 2.5, "slot": 12, "vel": 76},
-        {"beat": 2.5, "slot": 16, "vel": 84},
-        {"beat": 3.0, "slot": 1, "vel": 112},
-        {"beat": 3.0, "slot": 2, "vel": 88},
-        {"beat": 3.5, "slot": 2, "vel": 82},
-        {"beat": 4.0, "slot": 0, "vel": 116},
-        {"beat": 4.0, "slot": 2, "vel": 88},
-        {"beat": 4.0, "slot": 13, "vel": 88},
-        {"beat": 4.0, "slot": 17, "vel": 96},
-        {"beat": 4.5, "slot": 2, "vel": 76},
-        {"beat": 5.0, "slot": 1, "vel": 112},
-        {"beat": 5.0, "slot": 2, "vel": 88},
-        {"beat": 5.5, "slot": 9, "vel": 80},
-        {"beat": 6.0, "slot": 0, "vel": 106},
-        {"beat": 6.0, "slot": 2, "vel": 88},
-        {"beat": 6.5, "slot": 0, "vel": 112},
-        {"beat": 6.5, "slot": 13, "vel": 76},
-        {"beat": 6.5, "slot": 17, "vel": 84},
-        {"beat": 7.0, "slot": 1, "vel": 114},
-        {"beat": 7.0, "slot": 2, "vel": 88},
-        {"beat": 7.5, "slot": 2, "vel": 84}
+        {
+          "beat": 0.0,
+          "slot": 0,
+          "vel": 116
+        },
+        {
+          "beat": 0.0,
+          "slot": 2,
+          "vel": 88
+        },
+        {
+          "beat": 0.0,
+          "slot": 12,
+          "vel": 88
+        },
+        {
+          "beat": 0.0,
+          "slot": 16,
+          "vel": 96
+        },
+        {
+          "beat": 0.5,
+          "slot": 2,
+          "vel": 76
+        },
+        {
+          "beat": 1.0,
+          "slot": 1,
+          "vel": 112
+        },
+        {
+          "beat": 1.0,
+          "slot": 2,
+          "vel": 88
+        },
+        {
+          "beat": 1.5,
+          "slot": 9,
+          "vel": 80
+        },
+        {
+          "beat": 2.0,
+          "slot": 2,
+          "vel": 88
+        },
+        {
+          "beat": 2.5,
+          "slot": 0,
+          "vel": 110
+        },
+        {
+          "beat": 2.5,
+          "slot": 12,
+          "vel": 76
+        },
+        {
+          "beat": 2.5,
+          "slot": 16,
+          "vel": 84
+        },
+        {
+          "beat": 3.0,
+          "slot": 1,
+          "vel": 112
+        },
+        {
+          "beat": 3.0,
+          "slot": 2,
+          "vel": 88
+        },
+        {
+          "beat": 3.5,
+          "slot": 2,
+          "vel": 82
+        },
+        {
+          "beat": 4.0,
+          "slot": 0,
+          "vel": 116
+        },
+        {
+          "beat": 4.0,
+          "slot": 2,
+          "vel": 88
+        },
+        {
+          "beat": 4.0,
+          "slot": 13,
+          "vel": 88
+        },
+        {
+          "beat": 4.0,
+          "slot": 17,
+          "vel": 96
+        },
+        {
+          "beat": 4.5,
+          "slot": 2,
+          "vel": 76
+        },
+        {
+          "beat": 5.0,
+          "slot": 1,
+          "vel": 112
+        },
+        {
+          "beat": 5.0,
+          "slot": 2,
+          "vel": 88
+        },
+        {
+          "beat": 5.5,
+          "slot": 9,
+          "vel": 80
+        },
+        {
+          "beat": 6.0,
+          "slot": 0,
+          "vel": 106
+        },
+        {
+          "beat": 6.0,
+          "slot": 2,
+          "vel": 88
+        },
+        {
+          "beat": 6.5,
+          "slot": 0,
+          "vel": 112
+        },
+        {
+          "beat": 6.5,
+          "slot": 13,
+          "vel": 76
+        },
+        {
+          "beat": 6.5,
+          "slot": 17,
+          "vel": 84
+        },
+        {
+          "beat": 7.0,
+          "slot": 1,
+          "vel": 114
+        },
+        {
+          "beat": 7.0,
+          "slot": 2,
+          "vel": 88
+        },
+        {
+          "beat": 7.5,
+          "slot": 2,
+          "vel": 84
+        }
       ]
     },
     {
@@ -3324,36 +4260,156 @@
         }
       ],
       "backing": [
-        {"beat": 0.0, "slot": 0, "vel": 118},
-        {"beat": 0.0, "slot": 2, "vel": 86},
-        {"beat": 0.0, "slot": 12, "vel": 94},
-        {"beat": 0.0, "slot": 16, "vel": 98},
-        {"beat": 0.5, "slot": 2, "vel": 76},
-        {"beat": 1.0, "slot": 1, "vel": 112},
-        {"beat": 1.0, "slot": 2, "vel": 86},
-        {"beat": 1.5, "slot": 2, "vel": 76},
-        {"beat": 2.0, "slot": 14, "vel": 90},
-        {"beat": 2.0, "slot": 18, "vel": 92},
-        {"beat": 2.5, "slot": 0, "vel": 112},
-        {"beat": 2.5, "slot": 2, "vel": 78},
-        {"beat": 3.0, "slot": 1, "vel": 112},
-        {"beat": 3.0, "slot": 2, "vel": 86},
-        {"beat": 3.5, "slot": 2, "vel": 80},
-        {"beat": 4.0, "slot": 0, "vel": 118},
-        {"beat": 4.0, "slot": 2, "vel": 86},
-        {"beat": 4.0, "slot": 13, "vel": 94},
-        {"beat": 4.0, "slot": 17, "vel": 98},
-        {"beat": 4.5, "slot": 2, "vel": 76},
-        {"beat": 5.0, "slot": 1, "vel": 112},
-        {"beat": 5.0, "slot": 2, "vel": 86},
-        {"beat": 5.5, "slot": 2, "vel": 76},
-        {"beat": 6.0, "slot": 15, "vel": 90},
-        {"beat": 6.0, "slot": 19, "vel": 92},
-        {"beat": 6.5, "slot": 0, "vel": 112},
-        {"beat": 6.5, "slot": 2, "vel": 78},
-        {"beat": 7.0, "slot": 1, "vel": 114},
-        {"beat": 7.0, "slot": 2, "vel": 86},
-        {"beat": 7.5, "slot": 2, "vel": 82}
+        {
+          "beat": 0.0,
+          "slot": 0,
+          "vel": 118
+        },
+        {
+          "beat": 0.0,
+          "slot": 2,
+          "vel": 86
+        },
+        {
+          "beat": 0.0,
+          "slot": 12,
+          "vel": 94
+        },
+        {
+          "beat": 0.0,
+          "slot": 16,
+          "vel": 98
+        },
+        {
+          "beat": 0.5,
+          "slot": 2,
+          "vel": 76
+        },
+        {
+          "beat": 1.0,
+          "slot": 1,
+          "vel": 112
+        },
+        {
+          "beat": 1.0,
+          "slot": 2,
+          "vel": 86
+        },
+        {
+          "beat": 1.5,
+          "slot": 2,
+          "vel": 76
+        },
+        {
+          "beat": 2.0,
+          "slot": 14,
+          "vel": 90
+        },
+        {
+          "beat": 2.0,
+          "slot": 18,
+          "vel": 92
+        },
+        {
+          "beat": 2.5,
+          "slot": 0,
+          "vel": 112
+        },
+        {
+          "beat": 2.5,
+          "slot": 2,
+          "vel": 78
+        },
+        {
+          "beat": 3.0,
+          "slot": 1,
+          "vel": 112
+        },
+        {
+          "beat": 3.0,
+          "slot": 2,
+          "vel": 86
+        },
+        {
+          "beat": 3.5,
+          "slot": 2,
+          "vel": 80
+        },
+        {
+          "beat": 4.0,
+          "slot": 0,
+          "vel": 118
+        },
+        {
+          "beat": 4.0,
+          "slot": 2,
+          "vel": 86
+        },
+        {
+          "beat": 4.0,
+          "slot": 13,
+          "vel": 94
+        },
+        {
+          "beat": 4.0,
+          "slot": 17,
+          "vel": 98
+        },
+        {
+          "beat": 4.5,
+          "slot": 2,
+          "vel": 76
+        },
+        {
+          "beat": 5.0,
+          "slot": 1,
+          "vel": 112
+        },
+        {
+          "beat": 5.0,
+          "slot": 2,
+          "vel": 86
+        },
+        {
+          "beat": 5.5,
+          "slot": 2,
+          "vel": 76
+        },
+        {
+          "beat": 6.0,
+          "slot": 15,
+          "vel": 90
+        },
+        {
+          "beat": 6.0,
+          "slot": 19,
+          "vel": 92
+        },
+        {
+          "beat": 6.5,
+          "slot": 0,
+          "vel": 112
+        },
+        {
+          "beat": 6.5,
+          "slot": 2,
+          "vel": 78
+        },
+        {
+          "beat": 7.0,
+          "slot": 1,
+          "vel": 114
+        },
+        {
+          "beat": 7.0,
+          "slot": 2,
+          "vel": 86
+        },
+        {
+          "beat": 7.5,
+          "slot": 2,
+          "vel": 82
+        }
       ]
     },
     {
@@ -3391,7 +4447,7 @@
           "cue": "SLAM K3 GATE DEPTH ON THE DROP",
           "knob": "k3",
           "fx": "gate_depth",
-          "target": 0.80,
+          "target": 0.8,
           "tol": 0.09,
           "hold": 0.55,
           "init_lpf": 1.0,
@@ -3404,36 +4460,156 @@
         }
       ],
       "backing": [
-        {"beat": 0.0, "slot": 0, "vel": 120},
-        {"beat": 0.0, "slot": 12, "vel": 92},
-        {"beat": 0.0, "slot": 16, "vel": 102},
-        {"beat": 0.5, "slot": 2, "vel": 88},
-        {"beat": 1.0, "slot": 0, "vel": 114},
-        {"beat": 1.0, "slot": 5, "vel": 110},
-        {"beat": 1.5, "slot": 2, "vel": 88},
-        {"beat": 1.5, "slot": 16, "vel": 90},
-        {"beat": 2.0, "slot": 0, "vel": 116},
-        {"beat": 2.0, "slot": 14, "vel": 88},
-        {"beat": 2.5, "slot": 2, "vel": 88},
-        {"beat": 3.0, "slot": 0, "vel": 114},
-        {"beat": 3.0, "slot": 5, "vel": 110},
-        {"beat": 3.0, "slot": 16, "vel": 94},
-        {"beat": 3.5, "slot": 2, "vel": 92},
-        {"beat": 4.0, "slot": 0, "vel": 120},
-        {"beat": 4.0, "slot": 13, "vel": 92},
-        {"beat": 4.0, "slot": 17, "vel": 102},
-        {"beat": 4.5, "slot": 2, "vel": 88},
-        {"beat": 5.0, "slot": 0, "vel": 114},
-        {"beat": 5.0, "slot": 5, "vel": 110},
-        {"beat": 5.5, "slot": 2, "vel": 88},
-        {"beat": 5.5, "slot": 17, "vel": 90},
-        {"beat": 6.0, "slot": 0, "vel": 116},
-        {"beat": 6.0, "slot": 15, "vel": 88},
-        {"beat": 6.5, "slot": 2, "vel": 88},
-        {"beat": 7.0, "slot": 0, "vel": 114},
-        {"beat": 7.0, "slot": 5, "vel": 110},
-        {"beat": 7.0, "slot": 17, "vel": 94},
-        {"beat": 7.5, "slot": 2, "vel": 94}
+        {
+          "beat": 0.0,
+          "slot": 0,
+          "vel": 120
+        },
+        {
+          "beat": 0.0,
+          "slot": 12,
+          "vel": 92
+        },
+        {
+          "beat": 0.0,
+          "slot": 16,
+          "vel": 102
+        },
+        {
+          "beat": 0.5,
+          "slot": 2,
+          "vel": 88
+        },
+        {
+          "beat": 1.0,
+          "slot": 0,
+          "vel": 114
+        },
+        {
+          "beat": 1.0,
+          "slot": 5,
+          "vel": 110
+        },
+        {
+          "beat": 1.5,
+          "slot": 2,
+          "vel": 88
+        },
+        {
+          "beat": 1.5,
+          "slot": 16,
+          "vel": 90
+        },
+        {
+          "beat": 2.0,
+          "slot": 0,
+          "vel": 116
+        },
+        {
+          "beat": 2.0,
+          "slot": 14,
+          "vel": 88
+        },
+        {
+          "beat": 2.5,
+          "slot": 2,
+          "vel": 88
+        },
+        {
+          "beat": 3.0,
+          "slot": 0,
+          "vel": 114
+        },
+        {
+          "beat": 3.0,
+          "slot": 5,
+          "vel": 110
+        },
+        {
+          "beat": 3.0,
+          "slot": 16,
+          "vel": 94
+        },
+        {
+          "beat": 3.5,
+          "slot": 2,
+          "vel": 92
+        },
+        {
+          "beat": 4.0,
+          "slot": 0,
+          "vel": 120
+        },
+        {
+          "beat": 4.0,
+          "slot": 13,
+          "vel": 92
+        },
+        {
+          "beat": 4.0,
+          "slot": 17,
+          "vel": 102
+        },
+        {
+          "beat": 4.5,
+          "slot": 2,
+          "vel": 88
+        },
+        {
+          "beat": 5.0,
+          "slot": 0,
+          "vel": 114
+        },
+        {
+          "beat": 5.0,
+          "slot": 5,
+          "vel": 110
+        },
+        {
+          "beat": 5.5,
+          "slot": 2,
+          "vel": 88
+        },
+        {
+          "beat": 5.5,
+          "slot": 17,
+          "vel": 90
+        },
+        {
+          "beat": 6.0,
+          "slot": 0,
+          "vel": 116
+        },
+        {
+          "beat": 6.0,
+          "slot": 15,
+          "vel": 88
+        },
+        {
+          "beat": 6.5,
+          "slot": 2,
+          "vel": 88
+        },
+        {
+          "beat": 7.0,
+          "slot": 0,
+          "vel": 114
+        },
+        {
+          "beat": 7.0,
+          "slot": 5,
+          "vel": 110
+        },
+        {
+          "beat": 7.0,
+          "slot": 17,
+          "vel": 94
+        },
+        {
+          "beat": 7.5,
+          "slot": 2,
+          "vel": 94
+        }
       ]
     },
     {
@@ -3449,79 +4625,359 @@
       "chop": {
         "source_slot": 20,
         "slices": [
-          {"label": "Dm9", "target_ms": 120.0, "end_ms": 1483.6, "init_offset_ms": -25.0},
-          {"label": "G13", "target_ms": 1483.6, "end_ms": 2847.3, "init_offset_ms": 32.0},
-          {"label": "Cmaj9", "target_ms": 2847.3, "end_ms": 4210.9, "init_offset_ms": -28.0},
-          {"label": "A7alt", "target_ms": 4210.9, "end_ms": 5574.5, "init_offset_ms": 24.0}
+          {
+            "label": "Dm9",
+            "target_ms": 120.0,
+            "end_ms": 1483.6,
+            "init_offset_ms": -25.0
+          },
+          {
+            "label": "G13",
+            "target_ms": 1483.6,
+            "end_ms": 2847.3,
+            "init_offset_ms": 32.0
+          },
+          {
+            "label": "Cmaj9",
+            "target_ms": 2847.3,
+            "end_ms": 4210.9,
+            "init_offset_ms": -28.0
+          },
+          {
+            "label": "A7alt",
+            "target_ms": 4210.9,
+            "end_ms": 5574.5,
+            "init_offset_ms": 24.0
+          }
         ]
       },
       "notes": [
-        {"beat": 0.0, "pad": 0, "vel": 116, "accent": true},
-        {"beat": 1.5, "pad": 0, "vel": 104},
-        {"beat": 2.0, "pad": 2, "vel": 112},
-        {"beat": 3.0, "pad": 1, "vel": 108},
-        {"beat": 4.0, "pad": 0, "vel": 116, "accent": true},
-        {"beat": 5.0, "pad": 2, "vel": 110},
-        {"beat": 6.0, "pad": 3, "vel": 114},
-        {"beat": 7.0, "pad": 1, "vel": 106},
-        {"beat": 8.0, "pad": 0, "vel": 118, "accent": true},
-        {"beat": 9.5, "pad": 0, "vel": 104},
-        {"beat": 10.0, "pad": 2, "vel": 112},
-        {"beat": 11.0, "pad": 1, "vel": 108},
-        {"beat": 12.0, "pad": 0, "vel": 118, "accent": true},
-        {"beat": 13.0, "pad": 2, "vel": 110},
-        {"beat": 14.0, "pad": 3, "vel": 116},
-        {"beat": 15.0, "pad": 1, "vel": 110}
+        {
+          "beat": 0.0,
+          "pad": 0,
+          "vel": 116,
+          "accent": true
+        },
+        {
+          "beat": 1.5,
+          "pad": 0,
+          "vel": 104
+        },
+        {
+          "beat": 2.0,
+          "pad": 2,
+          "vel": 112
+        },
+        {
+          "beat": 3.0,
+          "pad": 1,
+          "vel": 108
+        },
+        {
+          "beat": 4.0,
+          "pad": 0,
+          "vel": 116,
+          "accent": true
+        },
+        {
+          "beat": 5.0,
+          "pad": 2,
+          "vel": 110
+        },
+        {
+          "beat": 6.0,
+          "pad": 3,
+          "vel": 114
+        },
+        {
+          "beat": 7.0,
+          "pad": 1,
+          "vel": 106
+        },
+        {
+          "beat": 8.0,
+          "pad": 0,
+          "vel": 118,
+          "accent": true
+        },
+        {
+          "beat": 9.5,
+          "pad": 0,
+          "vel": 104
+        },
+        {
+          "beat": 10.0,
+          "pad": 2,
+          "vel": 112
+        },
+        {
+          "beat": 11.0,
+          "pad": 1,
+          "vel": 108
+        },
+        {
+          "beat": 12.0,
+          "pad": 0,
+          "vel": 118,
+          "accent": true
+        },
+        {
+          "beat": 13.0,
+          "pad": 2,
+          "vel": 110
+        },
+        {
+          "beat": 14.0,
+          "pad": 3,
+          "vel": 116
+        },
+        {
+          "beat": 15.0,
+          "pad": 1,
+          "vel": 110
+        }
       ],
       "backing": [
-        {"beat": 0.0, "slot": 0, "vel": 118},
-        {"beat": 0.0, "slot": 2, "vel": 84},
-        {"beat": 0.5, "slot": 2, "vel": 72},
-        {"beat": 1.0, "slot": 1, "vel": 112},
-        {"beat": 1.0, "slot": 2, "vel": 84},
-        {"beat": 1.5, "slot": 2, "vel": 74},
-        {"beat": 2.0, "slot": 2, "vel": 84},
-        {"beat": 2.5, "slot": 0, "vel": 110},
-        {"beat": 2.5, "slot": 2, "vel": 76},
-        {"beat": 3.0, "slot": 1, "vel": 112},
-        {"beat": 3.0, "slot": 2, "vel": 84},
-        {"beat": 3.5, "slot": 2, "vel": 78},
-        {"beat": 4.0, "slot": 0, "vel": 118},
-        {"beat": 4.0, "slot": 2, "vel": 84},
-        {"beat": 4.5, "slot": 2, "vel": 72},
-        {"beat": 5.0, "slot": 1, "vel": 112},
-        {"beat": 5.0, "slot": 2, "vel": 84},
-        {"beat": 5.5, "slot": 2, "vel": 74},
-        {"beat": 6.0, "slot": 0, "vel": 102},
-        {"beat": 6.0, "slot": 2, "vel": 84},
-        {"beat": 6.5, "slot": 0, "vel": 110},
-        {"beat": 6.5, "slot": 2, "vel": 76},
-        {"beat": 7.0, "slot": 1, "vel": 112},
-        {"beat": 7.5, "slot": 3, "vel": 82},
-        {"beat": 8.0, "slot": 0, "vel": 118},
-        {"beat": 8.0, "slot": 2, "vel": 84},
-        {"beat": 8.5, "slot": 2, "vel": 72},
-        {"beat": 9.0, "slot": 1, "vel": 112},
-        {"beat": 9.0, "slot": 2, "vel": 84},
-        {"beat": 9.5, "slot": 2, "vel": 74},
-        {"beat": 10.0, "slot": 2, "vel": 84},
-        {"beat": 10.5, "slot": 0, "vel": 110},
-        {"beat": 10.5, "slot": 2, "vel": 76},
-        {"beat": 11.0, "slot": 1, "vel": 112},
-        {"beat": 11.0, "slot": 2, "vel": 84},
-        {"beat": 11.5, "slot": 2, "vel": 78},
-        {"beat": 12.0, "slot": 0, "vel": 118},
-        {"beat": 12.0, "slot": 2, "vel": 84},
-        {"beat": 12.5, "slot": 2, "vel": 72},
-        {"beat": 13.0, "slot": 1, "vel": 112},
-        {"beat": 13.0, "slot": 2, "vel": 84},
-        {"beat": 13.5, "slot": 2, "vel": 74},
-        {"beat": 14.0, "slot": 0, "vel": 104},
-        {"beat": 14.0, "slot": 2, "vel": 84},
-        {"beat": 14.5, "slot": 0, "vel": 112},
-        {"beat": 14.5, "slot": 2, "vel": 76},
-        {"beat": 15.0, "slot": 1, "vel": 114},
-        {"beat": 15.5, "slot": 3, "vel": 84}
+        {
+          "beat": 0.0,
+          "slot": 0,
+          "vel": 118
+        },
+        {
+          "beat": 0.0,
+          "slot": 2,
+          "vel": 84
+        },
+        {
+          "beat": 0.5,
+          "slot": 2,
+          "vel": 72
+        },
+        {
+          "beat": 1.0,
+          "slot": 1,
+          "vel": 112
+        },
+        {
+          "beat": 1.0,
+          "slot": 2,
+          "vel": 84
+        },
+        {
+          "beat": 1.5,
+          "slot": 2,
+          "vel": 74
+        },
+        {
+          "beat": 2.0,
+          "slot": 2,
+          "vel": 84
+        },
+        {
+          "beat": 2.5,
+          "slot": 0,
+          "vel": 110
+        },
+        {
+          "beat": 2.5,
+          "slot": 2,
+          "vel": 76
+        },
+        {
+          "beat": 3.0,
+          "slot": 1,
+          "vel": 112
+        },
+        {
+          "beat": 3.0,
+          "slot": 2,
+          "vel": 84
+        },
+        {
+          "beat": 3.5,
+          "slot": 2,
+          "vel": 78
+        },
+        {
+          "beat": 4.0,
+          "slot": 0,
+          "vel": 118
+        },
+        {
+          "beat": 4.0,
+          "slot": 2,
+          "vel": 84
+        },
+        {
+          "beat": 4.5,
+          "slot": 2,
+          "vel": 72
+        },
+        {
+          "beat": 5.0,
+          "slot": 1,
+          "vel": 112
+        },
+        {
+          "beat": 5.0,
+          "slot": 2,
+          "vel": 84
+        },
+        {
+          "beat": 5.5,
+          "slot": 2,
+          "vel": 74
+        },
+        {
+          "beat": 6.0,
+          "slot": 0,
+          "vel": 102
+        },
+        {
+          "beat": 6.0,
+          "slot": 2,
+          "vel": 84
+        },
+        {
+          "beat": 6.5,
+          "slot": 0,
+          "vel": 110
+        },
+        {
+          "beat": 6.5,
+          "slot": 2,
+          "vel": 76
+        },
+        {
+          "beat": 7.0,
+          "slot": 1,
+          "vel": 112
+        },
+        {
+          "beat": 7.5,
+          "slot": 3,
+          "vel": 82
+        },
+        {
+          "beat": 8.0,
+          "slot": 0,
+          "vel": 118
+        },
+        {
+          "beat": 8.0,
+          "slot": 2,
+          "vel": 84
+        },
+        {
+          "beat": 8.5,
+          "slot": 2,
+          "vel": 72
+        },
+        {
+          "beat": 9.0,
+          "slot": 1,
+          "vel": 112
+        },
+        {
+          "beat": 9.0,
+          "slot": 2,
+          "vel": 84
+        },
+        {
+          "beat": 9.5,
+          "slot": 2,
+          "vel": 74
+        },
+        {
+          "beat": 10.0,
+          "slot": 2,
+          "vel": 84
+        },
+        {
+          "beat": 10.5,
+          "slot": 0,
+          "vel": 110
+        },
+        {
+          "beat": 10.5,
+          "slot": 2,
+          "vel": 76
+        },
+        {
+          "beat": 11.0,
+          "slot": 1,
+          "vel": 112
+        },
+        {
+          "beat": 11.0,
+          "slot": 2,
+          "vel": 84
+        },
+        {
+          "beat": 11.5,
+          "slot": 2,
+          "vel": 78
+        },
+        {
+          "beat": 12.0,
+          "slot": 0,
+          "vel": 118
+        },
+        {
+          "beat": 12.0,
+          "slot": 2,
+          "vel": 84
+        },
+        {
+          "beat": 12.5,
+          "slot": 2,
+          "vel": 72
+        },
+        {
+          "beat": 13.0,
+          "slot": 1,
+          "vel": 112
+        },
+        {
+          "beat": 13.0,
+          "slot": 2,
+          "vel": 84
+        },
+        {
+          "beat": 13.5,
+          "slot": 2,
+          "vel": 74
+        },
+        {
+          "beat": 14.0,
+          "slot": 0,
+          "vel": 104
+        },
+        {
+          "beat": 14.0,
+          "slot": 2,
+          "vel": 84
+        },
+        {
+          "beat": 14.5,
+          "slot": 0,
+          "vel": 112
+        },
+        {
+          "beat": 14.5,
+          "slot": 2,
+          "vel": 76
+        },
+        {
+          "beat": 15.0,
+          "slot": 1,
+          "vel": 114
+        },
+        {
+          "beat": 15.5,
+          "slot": 3,
+          "vel": 84
+        }
       ]
     },
     {
@@ -3540,92 +4996,437 @@
         "root_name": "D2",
         "scale_size": 7,
         "monophonic": true,
-        "chords": ["Dm9", "G13", "Dm9", "G13"],
-        "semitones": [0, 2, 3, 5, 7, 9, 10, 12, 14, 15, 17, 19, 21, 22, 24, 26],
-        "root_pads": [0, 7, 14],
-        "fifth_pads": [4, 11]
+        "chords": [
+          "Dm9",
+          "G13",
+          "Dm9",
+          "G13"
+        ],
+        "semitones": [
+          0,
+          2,
+          3,
+          5,
+          7,
+          9,
+          10,
+          12,
+          14,
+          15,
+          17,
+          19,
+          21,
+          22,
+          24,
+          26
+        ],
+        "root_pads": [
+          0,
+          7,
+          14
+        ],
+        "fifth_pads": [
+          4,
+          11
+        ]
       },
       "notes": [
-        {"beat": 0.0, "pad": 0, "vel": 118, "accent": true},
-        {"beat": 1.5, "pad": 4, "vel": 104},
-        {"beat": 2.0, "pad": 6, "vel": 108},
-        {"beat": 2.5, "pad": 7, "vel": 112},
-        {"beat": 3.5, "pad": 4, "vel": 102},
-        {"beat": 4.0, "pad": 3, "vel": 116, "accent": true},
-        {"beat": 5.5, "pad": 5, "vel": 106},
-        {"beat": 6.0, "pad": 7, "vel": 110},
-        {"beat": 7.0, "pad": 6, "vel": 106},
-        {"beat": 7.5, "pad": 2, "vel": 100},
-        {"beat": 8.0, "pad": 0, "vel": 118, "accent": true},
-        {"beat": 9.5, "pad": 2, "vel": 104},
-        {"beat": 10.0, "pad": 3, "vel": 108},
-        {"beat": 10.5, "pad": 4, "vel": 112},
-        {"beat": 11.5, "pad": 7, "vel": 108},
-        {"beat": 12.0, "pad": 3, "vel": 116, "accent": true},
-        {"beat": 13.5, "pad": 5, "vel": 106},
-        {"beat": 14.0, "pad": 4, "vel": 108},
-        {"beat": 15.0, "pad": 2, "vel": 104},
-        {"beat": 15.5, "pad": 1, "vel": 100}
+        {
+          "beat": 0.0,
+          "pad": 0,
+          "vel": 118,
+          "accent": true
+        },
+        {
+          "beat": 1.5,
+          "pad": 4,
+          "vel": 104
+        },
+        {
+          "beat": 2.0,
+          "pad": 6,
+          "vel": 108
+        },
+        {
+          "beat": 2.5,
+          "pad": 7,
+          "vel": 112
+        },
+        {
+          "beat": 3.5,
+          "pad": 4,
+          "vel": 102
+        },
+        {
+          "beat": 4.0,
+          "pad": 3,
+          "vel": 116,
+          "accent": true
+        },
+        {
+          "beat": 5.5,
+          "pad": 5,
+          "vel": 106
+        },
+        {
+          "beat": 6.0,
+          "pad": 7,
+          "vel": 110
+        },
+        {
+          "beat": 7.0,
+          "pad": 6,
+          "vel": 106
+        },
+        {
+          "beat": 7.5,
+          "pad": 2,
+          "vel": 100
+        },
+        {
+          "beat": 8.0,
+          "pad": 0,
+          "vel": 118,
+          "accent": true
+        },
+        {
+          "beat": 9.5,
+          "pad": 2,
+          "vel": 104
+        },
+        {
+          "beat": 10.0,
+          "pad": 3,
+          "vel": 108
+        },
+        {
+          "beat": 10.5,
+          "pad": 4,
+          "vel": 112
+        },
+        {
+          "beat": 11.5,
+          "pad": 7,
+          "vel": 108
+        },
+        {
+          "beat": 12.0,
+          "pad": 3,
+          "vel": 116,
+          "accent": true
+        },
+        {
+          "beat": 13.5,
+          "pad": 5,
+          "vel": 106
+        },
+        {
+          "beat": 14.0,
+          "pad": 4,
+          "vel": 108
+        },
+        {
+          "beat": 15.0,
+          "pad": 2,
+          "vel": 104
+        },
+        {
+          "beat": 15.5,
+          "pad": 1,
+          "vel": 100
+        }
       ],
       "backing": [
-        {"beat": 0.0, "slot": 0, "vel": 116},
-        {"beat": 0.0, "slot": 2, "vel": 82},
-        {"beat": 0.0, "slot": 12, "vel": 84},
-        {"beat": 0.5, "slot": 2, "vel": 72},
-        {"beat": 1.0, "slot": 1, "vel": 110},
-        {"beat": 1.0, "slot": 2, "vel": 82},
-        {"beat": 1.5, "slot": 2, "vel": 72},
-        {"beat": 2.0, "slot": 2, "vel": 82},
-        {"beat": 2.5, "slot": 0, "vel": 108},
-        {"beat": 2.5, "slot": 2, "vel": 74},
-        {"beat": 2.5, "slot": 12, "vel": 68},
-        {"beat": 3.0, "slot": 1, "vel": 110},
-        {"beat": 3.0, "slot": 2, "vel": 82},
-        {"beat": 3.5, "slot": 2, "vel": 76},
-        {"beat": 4.0, "slot": 0, "vel": 116},
-        {"beat": 4.0, "slot": 2, "vel": 82},
-        {"beat": 4.0, "slot": 13, "vel": 84},
-        {"beat": 4.5, "slot": 2, "vel": 72},
-        {"beat": 5.0, "slot": 1, "vel": 110},
-        {"beat": 5.0, "slot": 2, "vel": 82},
-        {"beat": 5.5, "slot": 2, "vel": 72},
-        {"beat": 6.0, "slot": 0, "vel": 102},
-        {"beat": 6.0, "slot": 2, "vel": 82},
-        {"beat": 6.5, "slot": 0, "vel": 108},
-        {"beat": 6.5, "slot": 2, "vel": 74},
-        {"beat": 6.5, "slot": 13, "vel": 68},
-        {"beat": 7.0, "slot": 1, "vel": 110},
-        {"beat": 7.0, "slot": 2, "vel": 82},
-        {"beat": 7.5, "slot": 2, "vel": 76},
-        {"beat": 8.0, "slot": 0, "vel": 116},
-        {"beat": 8.0, "slot": 2, "vel": 82},
-        {"beat": 8.0, "slot": 12, "vel": 84},
-        {"beat": 8.5, "slot": 2, "vel": 72},
-        {"beat": 9.0, "slot": 1, "vel": 110},
-        {"beat": 9.0, "slot": 2, "vel": 82},
-        {"beat": 9.5, "slot": 2, "vel": 72},
-        {"beat": 10.0, "slot": 2, "vel": 82},
-        {"beat": 10.5, "slot": 0, "vel": 108},
-        {"beat": 10.5, "slot": 2, "vel": 74},
-        {"beat": 10.5, "slot": 12, "vel": 68},
-        {"beat": 11.0, "slot": 1, "vel": 110},
-        {"beat": 11.0, "slot": 2, "vel": 82},
-        {"beat": 11.5, "slot": 2, "vel": 76},
-        {"beat": 12.0, "slot": 0, "vel": 116},
-        {"beat": 12.0, "slot": 2, "vel": 82},
-        {"beat": 12.0, "slot": 13, "vel": 84},
-        {"beat": 12.5, "slot": 2, "vel": 72},
-        {"beat": 13.0, "slot": 1, "vel": 110},
-        {"beat": 13.0, "slot": 2, "vel": 82},
-        {"beat": 13.5, "slot": 2, "vel": 72},
-        {"beat": 14.0, "slot": 0, "vel": 102},
-        {"beat": 14.0, "slot": 2, "vel": 82},
-        {"beat": 14.5, "slot": 0, "vel": 108},
-        {"beat": 14.5, "slot": 2, "vel": 74},
-        {"beat": 14.5, "slot": 13, "vel": 68},
-        {"beat": 15.0, "slot": 1, "vel": 112},
-        {"beat": 15.0, "slot": 2, "vel": 82},
-        {"beat": 15.5, "slot": 2, "vel": 78}
+        {
+          "beat": 0.0,
+          "slot": 0,
+          "vel": 116
+        },
+        {
+          "beat": 0.0,
+          "slot": 2,
+          "vel": 82
+        },
+        {
+          "beat": 0.0,
+          "slot": 12,
+          "vel": 84
+        },
+        {
+          "beat": 0.5,
+          "slot": 2,
+          "vel": 72
+        },
+        {
+          "beat": 1.0,
+          "slot": 1,
+          "vel": 110
+        },
+        {
+          "beat": 1.0,
+          "slot": 2,
+          "vel": 82
+        },
+        {
+          "beat": 1.5,
+          "slot": 2,
+          "vel": 72
+        },
+        {
+          "beat": 2.0,
+          "slot": 2,
+          "vel": 82
+        },
+        {
+          "beat": 2.5,
+          "slot": 0,
+          "vel": 108
+        },
+        {
+          "beat": 2.5,
+          "slot": 2,
+          "vel": 74
+        },
+        {
+          "beat": 2.5,
+          "slot": 12,
+          "vel": 68
+        },
+        {
+          "beat": 3.0,
+          "slot": 1,
+          "vel": 110
+        },
+        {
+          "beat": 3.0,
+          "slot": 2,
+          "vel": 82
+        },
+        {
+          "beat": 3.5,
+          "slot": 2,
+          "vel": 76
+        },
+        {
+          "beat": 4.0,
+          "slot": 0,
+          "vel": 116
+        },
+        {
+          "beat": 4.0,
+          "slot": 2,
+          "vel": 82
+        },
+        {
+          "beat": 4.0,
+          "slot": 13,
+          "vel": 84
+        },
+        {
+          "beat": 4.5,
+          "slot": 2,
+          "vel": 72
+        },
+        {
+          "beat": 5.0,
+          "slot": 1,
+          "vel": 110
+        },
+        {
+          "beat": 5.0,
+          "slot": 2,
+          "vel": 82
+        },
+        {
+          "beat": 5.5,
+          "slot": 2,
+          "vel": 72
+        },
+        {
+          "beat": 6.0,
+          "slot": 0,
+          "vel": 102
+        },
+        {
+          "beat": 6.0,
+          "slot": 2,
+          "vel": 82
+        },
+        {
+          "beat": 6.5,
+          "slot": 0,
+          "vel": 108
+        },
+        {
+          "beat": 6.5,
+          "slot": 2,
+          "vel": 74
+        },
+        {
+          "beat": 6.5,
+          "slot": 13,
+          "vel": 68
+        },
+        {
+          "beat": 7.0,
+          "slot": 1,
+          "vel": 110
+        },
+        {
+          "beat": 7.0,
+          "slot": 2,
+          "vel": 82
+        },
+        {
+          "beat": 7.5,
+          "slot": 2,
+          "vel": 76
+        },
+        {
+          "beat": 8.0,
+          "slot": 0,
+          "vel": 116
+        },
+        {
+          "beat": 8.0,
+          "slot": 2,
+          "vel": 82
+        },
+        {
+          "beat": 8.0,
+          "slot": 12,
+          "vel": 84
+        },
+        {
+          "beat": 8.5,
+          "slot": 2,
+          "vel": 72
+        },
+        {
+          "beat": 9.0,
+          "slot": 1,
+          "vel": 110
+        },
+        {
+          "beat": 9.0,
+          "slot": 2,
+          "vel": 82
+        },
+        {
+          "beat": 9.5,
+          "slot": 2,
+          "vel": 72
+        },
+        {
+          "beat": 10.0,
+          "slot": 2,
+          "vel": 82
+        },
+        {
+          "beat": 10.5,
+          "slot": 0,
+          "vel": 108
+        },
+        {
+          "beat": 10.5,
+          "slot": 2,
+          "vel": 74
+        },
+        {
+          "beat": 10.5,
+          "slot": 12,
+          "vel": 68
+        },
+        {
+          "beat": 11.0,
+          "slot": 1,
+          "vel": 110
+        },
+        {
+          "beat": 11.0,
+          "slot": 2,
+          "vel": 82
+        },
+        {
+          "beat": 11.5,
+          "slot": 2,
+          "vel": 76
+        },
+        {
+          "beat": 12.0,
+          "slot": 0,
+          "vel": 116
+        },
+        {
+          "beat": 12.0,
+          "slot": 2,
+          "vel": 82
+        },
+        {
+          "beat": 12.0,
+          "slot": 13,
+          "vel": 84
+        },
+        {
+          "beat": 12.5,
+          "slot": 2,
+          "vel": 72
+        },
+        {
+          "beat": 13.0,
+          "slot": 1,
+          "vel": 110
+        },
+        {
+          "beat": 13.0,
+          "slot": 2,
+          "vel": 82
+        },
+        {
+          "beat": 13.5,
+          "slot": 2,
+          "vel": 72
+        },
+        {
+          "beat": 14.0,
+          "slot": 0,
+          "vel": 102
+        },
+        {
+          "beat": 14.0,
+          "slot": 2,
+          "vel": 82
+        },
+        {
+          "beat": 14.5,
+          "slot": 0,
+          "vel": 108
+        },
+        {
+          "beat": 14.5,
+          "slot": 2,
+          "vel": 74
+        },
+        {
+          "beat": 14.5,
+          "slot": 13,
+          "vel": 68
+        },
+        {
+          "beat": 15.0,
+          "slot": 1,
+          "vel": 112
+        },
+        {
+          "beat": 15.0,
+          "slot": 2,
+          "vel": 82
+        },
+        {
+          "beat": 15.5,
+          "slot": 2,
+          "vel": 78
+        }
       ]
     }
   ]

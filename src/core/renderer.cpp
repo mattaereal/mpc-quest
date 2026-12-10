@@ -767,7 +767,7 @@ void draw_mode_select(Canvas& c, const Engine& e) {
          "Practice 2-hand piano fingers on a live POV diagram. Compare Standard vs Mirrored pads.",
          to_col(kHubColors[3])},
         {"P5", "WORKFLOW",  "5. SHORTCUT DOJO",
-         "Master real MPC 1.4.0.8 shortcuts under musical scenarios with instant before/after payoffs.",
+         "Plain-English explanation cards for MPC features plus clean recall drills so you learn the WHY.",
          to_col(kHubColors[4])},
         {"P6", "SOUND FX",  "6. KNOB & FILTER LAB",
          "Sculpt LPF, Resonance, High-Pass, Pan & 1/16 Gate Slicer by ear in Guided or Blind mode.",
@@ -1149,41 +1149,72 @@ void draw_lesson_intro(Canvas& c, const Engine& e) {
     c.fill_rect(0, 21, kScreenW, 1, kColBorder);
     c.draw_text(8, 7, l.title, kColCyan, 1, 30);
     char bpmbuf[24];
-    fmt_int(bpmbuf, sizeof(bpmbuf), static_cast<int>(l.bpm + 0.5f));
-    str_append(bpmbuf, sizeof(bpmbuf), " BPM ");
-    str_append(bpmbuf, sizeof(bpmbuf), e.layout_name());
+    if (l.mode == LessonMode::ShortcutDojo) {
+        fmt_int(bpmbuf, sizeof(bpmbuf), l.sub_count);
+        str_append(bpmbuf, sizeof(bpmbuf), " SHORTCUT CARDS");
+    } else {
+        fmt_int(bpmbuf, sizeof(bpmbuf), static_cast<int>(l.bpm + 0.5f));
+        str_append(bpmbuf, sizeof(bpmbuf), " BPM ");
+        str_append(bpmbuf, sizeof(bpmbuf), e.layout_name());
+    }
     c.draw_text_right(312, 7, bpmbuf, kColAmber, 1);
 
     const char* left_hdr = "TAP PADS (1=THB 5=PNK)";
-    if (l.mode == LessonMode::ShortcutDojo) left_hdr = "SHORTCUT PADS & BTNS";
+    if (l.mode == LessonMode::ShortcutDojo) left_hdr = "CARDS IN THIS DECK:";
     else if (l.mode == LessonMode::KnobLab) left_hdr = "KNOBS K1-K3 + PADS";
     else if (l.mode == LessonMode::ChopLab) left_hdr = "CHOP SLICE PADS";
     else if (l.mode == LessonMode::ScaleLab) left_hdr = "16-LVL SCALE PADS";
     c.draw_text(10, 27, left_hdr, kColDim, 1);
 
-    const int gx0 = 12, gy0 = 40, cell = 32, gap = 4;
-    for (int row = 0; row < 4; ++row) {
-        int disp_row = 3 - row;
-        uint32_t rcol = to_col(kRowColors[row]);
-        for (int col = 0; col < 4; ++col) {
-            int pad = row * 4 + col;
-            int px = gx0 + col * (cell + gap);
-            int py = gy0 + disp_row * (cell + gap);
-            bool used = (mask & (1u << pad)) != 0;
-            float fl = e.pad_flash(pad);
+    if (l.mode == LessonMode::ShortcutDojo) {
+        const int lx = 10, ly0 = 40, lw = 148, lh = 144;
+        bool is_vint = g_theme.is_light && (((g_theme.bg >> 16) & 0xFFu) < 200u);
+        uint32_t v_acc = is_vint ? kColText : (g_theme.is_light ? scale_col(to_col(kHubColors[4]), 0.50f) : to_col(kHubColors[4]));
+        c.fill_rect(lx, ly0, lw, lh, kColPanel);
+        c.draw_rect(lx, ly0, lw, lh, kColBorder);
 
-            uint32_t bg = used
-                ? (g_theme.is_light ? kColPanelHi : scale_col(rcol, 0.28f + fl * 0.65f))
-                : kColInset;
-            uint32_t br = used ? (g_theme.is_light ? kColText : rcol) : kColBorder;
-            c.fill_rect(px, py, cell, cell, bg);
-            c.draw_rect(px, py, cell, cell, br);
+        int shown = (l.sub_count < 4) ? static_cast<int>(l.sub_count) : 4;
+        for (int i = 0; i < shown; ++i) {
+            uint16_t pidx = static_cast<uint16_t>(l.sub_offset + i);
+            if (pidx >= cart.dojo_pool_count) break;
+            const ShortcutStep& st = cart.dojo_pool[pidx];
+            int ry = ly0 + 6 + i * 33;
+            c.fill_rect(lx + 5, ry, lw - 10, 29, kColInset);
+            c.draw_rect(lx + 5, ry, lw - 10, 29, kColBorder);
+            c.fill_rect(lx + 5, ry, 2, 29, v_acc);
 
-            char pnum[6];
-            fmt_int(pnum, sizeof(pnum), pad + 1);
-            c.draw_text(px + 3, py + 3, pnum, used ? kColText : kColDim, 1);
-            if (used) {
-                c.draw_text_center(px + cell / 2, py + 18, e.physical_pad_finger(pad), kColText, 1);
+            char ft[26];
+            fmt_int(ft, sizeof(ft), i + 1);
+            str_append(ft, sizeof(ft), ". ");
+            str_append(ft, sizeof(ft), st.feature);
+            c.draw_text(lx + 11, ry + 4, ft, kColText, 1, 21);
+            c.draw_text(lx + 11, ry + 16, st.hint, v_acc, 1, 21);
+        }
+    } else {
+        const int gx0 = 12, gy0 = 40, cell = 32, gap = 4;
+        for (int row = 0; row < 4; ++row) {
+            int disp_row = 3 - row;
+            uint32_t rcol = to_col(kRowColors[row]);
+            for (int col = 0; col < 4; ++col) {
+                int pad = row * 4 + col;
+                int px = gx0 + col * (cell + gap);
+                int py = gy0 + disp_row * (cell + gap);
+                bool used = (mask & (1u << pad)) != 0;
+                float fl = e.pad_flash(pad);
+
+                uint32_t bg = used
+                    ? (g_theme.is_light ? kColPanelHi : scale_col(rcol, 0.28f + fl * 0.65f))
+                    : kColInset;
+                uint32_t br = used ? (g_theme.is_light ? kColText : rcol) : kColBorder;
+                c.fill_rect(px, py, cell, cell, bg);
+                c.draw_rect(px, py, cell, cell, br);
+
+                char pnum[6];
+                fmt_int(pnum, sizeof(pnum), pad + 1);
+                c.draw_text(px + 3, py + 3, pnum, used ? kColText : kColDim, 1);
+                if (used) {
+                    c.draw_text_center(px + cell / 2, py + 18, e.physical_pad_finger(pad), kColText, 1);
+                }
             }
         }
     }
@@ -1220,28 +1251,26 @@ void draw_lesson_intro(Canvas& c, const Engine& e) {
         str_append(spbuf, sizeof(spbuf), "% (WHEEL)");
         c.draw_text(rx + 6, 162, spbuf, kColDim, 1);
     } else if (l.mode == LessonMode::ShortcutDojo) {
+        bool study = e.dojo().study_mode;
         uint8_t dstg = e.dojo().stage;
-        c.draw_text(rx + 6, 46, "DOJO PACE (B2 CYCLE):", kColAmber, 1);
+        c.draw_text(rx + 6, 45, "START WITH (B2/WHL):", kColAmber, 1);
 
-        c.fill_rect(rx + 6, 59, rw - 12, 30, dstg == 0 ? (g_theme.is_light ? kColPanelHi : scale_col(kColCyan, 0.24f)) : kColInset);
-        c.draw_rect(rx + 6, 59, rw - 12, 30, dstg == 0 ? kColCyan : kColBorder);
-        c.draw_text(rx + 10, 62, "1. STUDIO PACE", dstg == 0 ? kColCyan : kColDim, 1);
-        c.draw_text(rx + 10, 74, "Combo shown, untimed", kColText, 1);
-
-        c.fill_rect(rx + 6, 93, rw - 12, 30, dstg == 1 ? (g_theme.is_light ? kColPanelHi : scale_col(kColAmber, 0.24f)) : kColInset);
-        c.draw_rect(rx + 6, 93, rw - 12, 30, dstg == 1 ? kColAmber : kColBorder);
-        c.draw_text(rx + 10, 96, "2. GUIDED REFLEX", dstg == 1 ? kColAmber : kColDim, 1);
-        c.draw_text(rx + 10, 108, "Timed + B2 Hint", kColText, 1);
-
-        c.fill_rect(rx + 6, 127, rw - 12, 30, dstg == 2 ? (g_theme.is_light ? kColPanelHi : scale_col(kColCrimson, 0.24f)) : kColInset);
-        c.draw_rect(rx + 6, 127, rw - 12, 30, dstg == 2 ? kColCrimson : kColBorder);
-        c.draw_text(rx + 10, 130, "3. BLITZ DRILL", dstg == 2 ? kColCrimson : kColDim, 1);
-        c.draw_text(rx + 10, 142, "3 hearts, fast pace!", kColText, 1);
-
-        char sbuf[26] = "STEPS: ";
-        str_append_int(sbuf, sizeof(sbuf), l.sub_count);
-        str_append(sbuf, sizeof(sbuf), "  B3:START!");
-        c.draw_text(rx + 6, 166, sbuf, kColGreen, 1);
+        struct DojoOpt { const char* title; const char* sub; uint32_t col; bool sel; };
+        const DojoOpt opts[4] = {
+            {"1. STUDY CARDS", "What & when + try it",    kColGreen,   study},
+            {"2. STUDIO DRILL","Untimed, combo shown",   kColCyan,    !study && dstg == 0},
+            {"3. REFLEX DRILL","Timed + B2 Info Card",   kColAmber,   !study && dstg == 1},
+            {"4. BLITZ DRILL", "3 hearts, fast recall",  kColCrimson, !study && dstg == 2},
+        };
+        for (int i = 0; i < 4; ++i) {
+            int oy = 58 + i * 30;
+            uint32_t bg = opts[i].sel ? (g_theme.is_light ? kColPanelHi : scale_col(opts[i].col, 0.22f)) : kColInset;
+            uint32_t br = opts[i].sel ? opts[i].col : kColBorder;
+            c.fill_rect(rx + 6, oy, rw - 12, 26, bg);
+            c.draw_rect(rx + 6, oy, rw - 12, 26, br);
+            c.draw_text(rx + 10, oy + 3, opts[i].title, opts[i].sel ? opts[i].col : kColDim, 1);
+            c.draw_text(rx + 10, oy + 14, opts[i].sub, opts[i].sel ? kColText : kColDim, 1, 21);
+        }
     } else if (l.mode == LessonMode::KnobLab) {
         bool needs_hp = false;
         for (uint16_t i = 0; i < l.sub_count; ++i) {
@@ -1359,16 +1388,23 @@ void draw_lesson_intro(Canvas& c, const Engine& e) {
     }
 
     const char* b2 = "B2:LAYOUT";
+    const char* b3 = "B3:START!";
     if (l.mode == LessonMode::BeatHighway) b2 = e.is_watch_mode() ? "B2:PLAY MODE" : "B2:WATCH DEMO";
     else if (l.mode == LessonMode::LayerBuilder) b2 = e.builder_strict_default() ? "B2:STRICT" : "B2:FREE";
     else if (l.mode == LessonMode::KnobLab) b2 = e.knob_blind_default() ? "B2:BLIND(S)" : "B2:GUIDED(A)";
     else if (l.mode == LessonMode::ShortcutDojo) {
-        uint8_t dstg = e.dojo().stage;
-        b2 = (dstg == 0) ? "B2:STUDIO" : (dstg == 1 ? "B2:REFLEX" : "B2:BLITZ");
+        if (e.dojo().study_mode) {
+            b2 = "B2:STUDY CARDS";
+            b3 = "B3:OPEN CARDS";
+        } else {
+            uint8_t dstg = e.dojo().stage;
+            b2 = (dstg == 0) ? "B2:STUDIO" : (dstg == 1 ? "B2:REFLEX" : "B2:BLITZ");
+            b3 = "B3:START DRILL";
+        }
     } else if (l.mode == LessonMode::ChopLab || l.mode == LessonMode::ScaleLab) {
         b2 = "B2:FIXED MAP";
     }
-    c.draw_softkeys("B1:BACK", b2, "B3:START!");
+    c.draw_softkeys("B1:BACK", b2, b3);
 }
 
 void draw_right_hud(Canvas& c, const Engine& e) {
@@ -1803,155 +1839,267 @@ void draw_heart(Canvas& c, int x, int y, uint32_t col) {
     }
 }
 
+void draw_keycaps(Canvas& c, int cx, int y, const char* hint, uint32_t border_col, bool highlight) {
+    if (!hint || !hint[0]) return;
+    // Check for " + " separator (e.g. "SHIFT + P13") to render tactile 2-key combo caps
+    int sep = -1;
+    for (int i = 0; hint[i] && hint[i + 1] && hint[i + 2]; ++i) {
+        if (hint[i] == ' ' && hint[i + 1] == '+' && hint[i + 2] == ' ') {
+            sep = i;
+            break;
+        }
+    }
+
+    uint32_t cap_bg = highlight
+        ? (g_theme.is_light ? kColPanelHi : scale_col(border_col, 0.28f))
+        : kColInset;
+    uint32_t txt_col = highlight ? border_col : kColText;
+
+    if (sep > 0) {
+        char left[16], right[16];
+        int lcnt = (sep < 15) ? sep : 15;
+        for (int i = 0; i < lcnt; ++i) left[i] = hint[i];
+        left[lcnt] = '\0';
+        str_copy(right, sizeof(right), hint + sep + 3);
+
+        int lw = c.text_width(left, 1) + 14;
+        int rw = c.text_width(right, 1) + 14;
+        int plus_w = 16;
+        int total_w = lw + plus_w + rw;
+        int x0 = cx - total_w / 2;
+
+        c.fill_rect(x0, y, lw, 18, cap_bg);
+        c.draw_rect(x0, y, lw, 18, border_col);
+        c.draw_text_center(x0 + lw / 2, y + 5, left, txt_col, 1);
+
+        c.draw_text_center(x0 + lw + plus_w / 2, y + 5, "+", kColDim, 1);
+
+        int rx = x0 + lw + plus_w;
+        c.fill_rect(rx, y, rw, 18, cap_bg);
+        c.draw_rect(rx, y, rw, 18, border_col);
+        c.draw_text_center(rx + rw / 2, y + 5, right, txt_col, 1);
+    } else {
+        int w = c.text_width(hint, 1) + 18;
+        if (w > 240) w = 240;
+        int x0 = cx - w / 2;
+        c.fill_rect(x0, y, w, 18, cap_bg);
+        c.draw_rect(x0, y, w, 18, border_col);
+        c.draw_text_center(cx, y + 5, hint, txt_col, 1);
+    }
+}
+
 void draw_shortcut_dojo(Canvas& c, const Engine& e) {
     const Cartridge& cart = e.cartridge();
     const LessonDef& l = cart.lessons[e.selected_lesson()];
     const DojoState& dojo = e.dojo();
     const RunStats& st = e.stats();
 
-    c.fill_rect(0, 0, kScreenW, 20, kColHeader);
-    c.fill_rect(0, 19, kScreenW, 1, kColBorder);
-    c.draw_text(6, 6, l.title, kColCyan, 1, 24);
-
-    const char* stg_name = (dojo.stage == 0) ? "STUDIO" : (dojo.stage == 1 ? "REFLEX" : "BLITZ");
-    uint32_t stg_col = (dojo.stage == 0) ? kColCyan : (dojo.stage == 1 ? kColAmber : kColCrimson);
-    c.fill_rect(156, 3, 42, 13, scale_col(stg_col, 0.28f));
-    c.draw_rect(156, 3, 42, 13, stg_col);
-    c.draw_text_center(177, 6, stg_name, stg_col, 1);
+    bool is_vintage = g_theme.is_light && (((g_theme.bg >> 16) & 0xFFu) < 200u);
+    uint32_t v_accent = is_vintage ? kColText
+                                   : (g_theme.is_light ? scale_col(to_col(kHubColors[4]), 0.48f)
+                                                       : to_col(kHubColors[4]));
 
     uint16_t total_steps = (l.sub_count > 0) ? l.sub_count : 1;
-    uint16_t cur_num = (dojo.step_idx < total_steps) ? static_cast<uint16_t>(dojo.step_idx + 1) : total_steps;
-    char step_buf[16];
-    fmt_int(step_buf, sizeof(step_buf), cur_num);
-    str_append(step_buf, sizeof(step_buf), "/");
-    str_append_int(step_buf, sizeof(step_buf), total_steps);
-    c.draw_text(204, 6, step_buf, kColText, 1);
+    uint16_t cur_idx = (dojo.step_idx < total_steps) ? dojo.step_idx : 0;
+    uint16_t pool_idx = l.sub_offset + cur_idx;
 
-    if (dojo.stage == 2) {
-        c.draw_text(254, 6, "HP", kColDim, 1);
-        for (int h = 0; h < 3; ++h) {
-            draw_heart(c, 272 + h * 13, 6, (h < dojo.hearts) ? kColCrimson : rgb32(44, 50, 66));
-        }
-    } else {
-        c.draw_text_right(314, 6, dojo.stage == 0 ? "NO TIMER" : "TIMED",
-                          dojo.stage == 0 ? kColGreen : kColAmber, 1);
-    }
+    static const char* kPayoffBanners[13] = {
+        "RESULT: SOFT HIT -> FULL PUNCH!",
+        "RESULT: DEAD AIR -> TIGHT ATTACK!",
+        "RESULT: BAD NOTE -> CLEAN TRACK!",
+        "RESULT: STATIC HAT -> 16TH ROLL!",
+        "RESULT: 1 LONG BAR -> 4-PAD CHOP!",
+        "RESULT: ONE NOTE -> 16-LVL BASS!",
+        "RESULT: FULL WALL -> DYNAMIC DROP!",
+        "RESULT: BRIGHT MIX -> WARM SWEEP!",
+        "RESULT: SAME KIT -> FRESH SOUND!",
+        "RESULT: UNSAVED -> PROJECT SAFE!",
+        "RESULT: LOOSE HIT -> GRID LOCKED!",
+        "RESULT: 2-BAR LOOP -> 4-BAR EXPAND!",
+        "RESULT: RAW LAYERS -> PRINTED PAD!",
+    };
 
-    uint16_t pool_idx = l.sub_offset + (dojo.step_idx < l.sub_count ? dojo.step_idx : 0);
     if (l.sub_count == 0 || pool_idx >= cart.dojo_pool_count) {
-        c.fill_rect(10, 26, 300, 110, kColPanel);
-        c.draw_rect(10, 26, 300, 110, kColBorder);
-        c.draw_text_center(160, 76, "NO DOJO STEPS LOADED", kColDim, 1);
-        c.draw_softkeys("B1:MAP", "B2:HINT/SKIP", "B3:RESTART");
+        c.fill_rect(0, 0, kScreenW, 19, kColHeader);
+        c.fill_rect(0, 18, kScreenW, 1, kColBorder);
+        c.draw_text(8, 6, l.title, v_accent, 1, 30);
+        c.fill_rect(10, 26, 300, 190, kColPanel);
+        c.draw_rect(10, 26, 300, 190, kColBorder);
+        c.draw_text_center(160, 114, "NO DOJO CARDS LOADED", kColDim, 1);
+        c.draw_softkeys("B1:MAP", "B2:NEXT", "B3:DRILL");
         return;
     }
 
     const ShortcutStep& step = cart.dojo_pool[pool_idx];
 
-    // Main scenario card (x=10..310, y=26..136)
-    c.fill_rect(10, 26, 300, 110, kColPanel);
-    c.draw_rect(10, 26, 300, 110, dojo.payoff_active ? kColGreen : to_col(kHubColors[4]));
+    // =========================================================================
+    // VIEW A: CALM EXPLANATION CARD (Study Mode OR B2 Info Card Peek in Drill)
+    // =========================================================================
+    if (dojo.study_mode || dojo.peek_card) {
+        c.fill_rect(0, 0, kScreenW, 19, kColHeader);
+        c.fill_rect(0, 18, kScreenW, 1, kColBorder);
+        c.draw_text(8, 6, dojo.peek_card ? "INFO CARD (TIMER PAUSED)" : l.title,
+                    dojo.peek_card ? kColAmber : v_accent, 1, 28);
 
-    // Feature badge pill
-    int fw = c.text_width(step.feature, 1) + 16;
-    if (fw > 260) fw = 260;
-    int fx = 160 - fw / 2;
-    c.fill_rect(fx, 32, fw, 14, scale_col(to_col(kHubColors[4]), 0.30f));
-    c.draw_rect(fx, 32, fw, 14, to_col(kHubColors[4]));
-    c.draw_text_center(160, 35, step.feature, kColText, 1);
+        // Clean card dots + counter on right of header
+        char cnum[12];
+        fmt_int(cnum, sizeof(cnum), cur_idx + 1);
+        str_append(cnum, sizeof(cnum), "/");
+        str_append_int(cnum, sizeof(cnum), total_steps);
+        c.draw_text_right(312, 6, cnum, kColText, 1);
 
-    // Scenario problem prompt
-    size_t slen = str_len(step.scenario);
-    if (slen <= 22) {
-        c.draw_text_center(160, 56, step.scenario, kColText, 2);
-    } else {
-        c.draw_text_wrapped(22, 54, 44, 2, step.scenario, kColText);
+        int dots = (total_steps <= 8) ? static_cast<int>(total_steps) : 8;
+        int dx0 = 282 - dots * 8;
+        for (int i = 0; i < dots; ++i) {
+            bool act = (i == static_cast<int>(cur_idx));
+            bool done = ((dojo.tried_mask & (1u << i)) != 0);
+            uint32_t dc = act ? v_accent : (done ? kColGreen : kColBorder);
+            c.fill_rect(dx0 + i * 8, act ? 7 : 8, act ? 5 : 4, act ? 5 : 3, dc);
+        }
+
+        // Single calm, airy flashcard (x=10, y=24, w=300, h=194)
+        bool tried = (cur_idx < 32) && ((dojo.tried_mask & (1u << cur_idx)) != 0);
+        uint32_t card_border = dojo.payoff_active ? kColGreen : v_accent;
+        c.fill_rect(10, 24, 300, 194, kColPanel);
+        c.draw_rect(10, 24, 300, 194, card_border);
+        c.fill_rect(10, 24, 3, 194, card_border);
+
+        // Feature Name header + optional TRIED badge
+        c.draw_text(20, 32, step.feature, card_border, 1, 24);
+        if (tried) {
+            c.fill_rect(252, 29, 50, 13, g_theme.is_light ? kColPanelHi : scale_col(kColGreen, 0.24f));
+            c.draw_rect(252, 29, 50, 13, kColGreen);
+            c.draw_text_center(277, 32, "TRIED!", kColGreen, 1);
+        } else {
+            c.draw_text_right(302, 32, step.needs_shift ? "SHIFT COMBO" : "DIRECT BTN", kColDim, 1);
+        }
+
+        // Tactile keycap combo right under title
+        draw_keycaps(c, 160, 49, step.hint, dojo.payoff_active ? kColGreen : kColGold, tried || dojo.payoff_active);
+
+        c.fill_rect(20, 74, 280, 1, kColBorder);
+
+        // Section 1: WHAT IT DOES
+        const char* what_txt = step.what[0] ? step.what : step.scenario;
+        c.draw_text(20, 81, "WHAT IT DOES", kColCyan, 1);
+        c.draw_text_wrapped(20, 93, 46, 3, what_txt, kColText);
+
+        // Section 2: WHEN TO USE IT
+        const char* when_txt = step.when[0] ? step.when : kPayoffBanners[(step.payoff_fx < 13) ? step.payoff_fx : 0];
+        c.draw_text(20, 132, "WHEN TO USE IT", kColAmber, 1);
+        c.draw_text_wrapped(20, 144, 46, 3, when_txt, kColText);
+
+        // Calm interactive footer inside card (y=183..213)
+        c.fill_rect(20, 183, 280, 1, kColBorder);
+        uint8_t pidx = (step.payoff_fx < 13) ? step.payoff_fx : 0;
+        if (dojo.payoff_active) {
+            c.fill_rect(18, 189, 284, 22, g_theme.is_light ? kColPanelHi : scale_col(kColGreen, 0.16f));
+            c.draw_rect(18, 189, 284, 22, kColGreen);
+            c.draw_text_center(160, 196, kPayoffBanners[pidx], kColGreen, 1);
+        } else if (dojo.feedback_timer > 0.0f && dojo.feedback_msg[0]) {
+            c.draw_text_center(160, 196, dojo.feedback_msg, kColAmber, 1);
+        } else if (dojo.peek_card) {
+            c.draw_text_center(160, 196, "PRESS THE SHORTCUT NOW, OR B2 TO RESUME", kColDim, 1);
+        } else if (tried) {
+            c.draw_text_center(160, 196, "NICE! WHEEL/B2: NEXT CARD  |  B3: DRILL!", kColGreen, 1);
+        } else {
+            c.draw_text_center(160, 196, "TRY PRESSING IT NOW!  (WHEEL/B2: NEXT)", kColDim, 1);
+        }
+
+        if (dojo.peek_card) {
+            c.draw_softkeys("B1:MAP", "B2:RESUME", "B3:SKIP");
+        } else {
+            c.draw_softkeys("B1:MAP", "B2:NEXT CARD", "B3:DRILL!");
+        }
+        return;
     }
 
-    // Combo reveal box (Stage 0 or hint/lifeline/payoff)
-    bool hint_triggered = (dojo.feedback_timer > 0.0f &&
-                           (str_contains_ci(dojo.feedback_msg, "HINT") ||
-                            str_contains_ci(dojo.feedback_msg, step.hint)));
-    bool revealed = (dojo.stage == 0) || dojo.payoff_active || hint_triggered;
+    // =========================================================================
+    // VIEW B: CLEAN, DISTRACTION-FREE DRILL
+    // =========================================================================
+    c.fill_rect(0, 0, kScreenW, 19, kColHeader);
+    c.fill_rect(0, 18, kScreenW, 1, kColBorder);
 
-    c.fill_rect(26, 84, 268, 44, revealed ? kColPanelHi : kColInset);
-    c.draw_rect(26, 84, 268, 44, dojo.payoff_active ? kColGreen : (revealed ? kColGold : kColBorder));
-    if (revealed) {
-        c.draw_text_center(160, 88, dojo.payoff_active ? "EXECUTED:" : "COMBO:",
-                           dojo.payoff_active ? kColGreen : kColCyan, 1);
-        c.draw_text_center(160, 102, step.hint, dojo.payoff_active ? kColGreen : kColGold, 2);
+    const char* stg_name = (dojo.stage == 0) ? "STUDIO DRILL" : (dojo.stage == 1 ? "REFLEX DRILL" : "BLITZ DRILL");
+    uint32_t stg_col = (dojo.stage == 0) ? kColCyan : (dojo.stage == 1 ? kColAmber : kColCrimson);
+    c.draw_text(8, 6, stg_name, stg_col, 1);
+
+    char step_buf[16] = "STEP ";
+    str_append_int(step_buf, sizeof(step_buf), cur_idx + 1);
+    str_append(step_buf, sizeof(step_buf), "/");
+    str_append_int(step_buf, sizeof(step_buf), total_steps);
+    c.draw_text_center(160, 6, step_buf, kColText, 1);
+
+    if (dojo.stage == 2) {
+        for (int h = 0; h < 3; ++h) {
+            draw_heart(c, 272 + h * 13, 6, (h < dojo.hearts) ? kColCrimson : kColBorder);
+        }
     } else {
-        c.draw_text_center(160, 94, "RECALL & EXECUTE COMBO!", kColAmber, 1);
-        c.draw_text_center(160, 110, "PRESS B2 FOR HINT", kColDim, 1);
+        uint16_t judged = st.perfect_count + st.good_count + st.miss_count;
+        uint8_t acc = (judged > 0) ? Engine::compute_accuracy(st.perfect_count, st.good_count, judged) : 100;
+        char accbuf[12] = "ACC ";
+        str_append_int(accbuf, sizeof(accbuf), acc);
+        str_append(accbuf, sizeof(accbuf), "%");
+        c.draw_text_right(312, 6, accbuf, acc >= 85 ? kColGreen : kColAmber, 1);
     }
 
-    // Animated timer progress bar (y=144..156)
-    c.fill_rect(10, 144, 300, 12, kColPanel);
-    c.draw_rect(10, 144, 300, 12, kColBorder);
-    if (dojo.stage == 0) {
-        c.fill_rect(12, 146, 296, 8, scale_col(kColCyan, 0.25f));
-        c.draw_text_center(160, 147, "STUDIO PACE - NO TIMER", kColCyan, 1);
-    } else {
+    // Sleek 3px timer strip ONLY when timed (no boxy timer clutter!)
+    if (dojo.stage > 0) {
         float eff_limit = (dojo.stage == 2)
             ? ((step.time_limit_s > 0.1f && step.time_limit_s <= 4.75f) ? step.time_limit_s : 4.5f)
             : ((step.time_limit_s > 0.1f) ? step.time_limit_s : 8.0f);
         float rem = clampf(1.0f - dojo.step_timer / eff_limit, 0.0f, 1.0f);
         uint32_t tcol = (rem > 0.50f) ? kColGreen : (rem > 0.25f ? kColAmber : kColRed);
-        c.fill_rect(12, 146, static_cast<int>(296.0f * rem), 8, tcol);
+        c.fill_rect(0, 19, kScreenW, 3, kColInset);
+        c.fill_rect(0, 19, static_cast<int>(static_cast<float>(kScreenW) * rem), 3, tcol);
     }
 
-    // Before->After payoff / corrective toast banner (y=164..196)
-    static const char* kPayoffBanners[13] = {
-        "BEFORE: FLAT LOOP  -> AFTER: +120% PUNCH!",
-        "BEFORE: DEAD AIR   -> AFTER: TIGHT ATTACK!",
-        "BEFORE: CLUTTER    -> AFTER: CLEAN POCKET!",
-        "BEFORE: STATIC HAT -> AFTER: 16TH ROLL!",
-        "BEFORE: 1 LONG BAR -> AFTER: 4-PAD CHOP!",
-        "BEFORE: ONE NOTE   -> AFTER: 16-LVL BASS!",
-        "BEFORE: FULL WALL  -> AFTER: DYNAMIC DROP!",
-        "BEFORE: BRIGHT MIX -> AFTER: WARM SWEEP!",
-        "BEFORE: SAME KIT   -> AFTER: FRESH SOUND!",
-        "BEFORE: UNSAVED    -> AFTER: PROJECT SAFE!",
-        "BEFORE: LOOSE HIT  -> AFTER: GRID LOCKED!",
-        "BEFORE: 2-BAR LOOP -> AFTER: 4-BAR EXPAND!",
-        "BEFORE: RAW LAYERS -> AFTER: PRINTED PAD!",
-    };
-    c.fill_rect(10, 164, 300, 32,
-                dojo.payoff_active ? scale_col(kColGreen, 0.16f)
-                                   : (dojo.feedback_timer > 0.0f ? scale_col(kColAmber, 0.14f) : kColPanel));
-    c.draw_rect(10, 164, 300, 32,
-                dojo.payoff_active ? kColGreen
-                                   : (dojo.feedback_timer > 0.0f ? kColAmber : kColBorder));
-    if (dojo.payoff_active) {
-        uint8_t pidx = (step.payoff_fx < 13) ? step.payoff_fx : 0;
-        c.draw_text_center(160, 169, kPayoffBanners[pidx], kColGreen, 1);
-        c.draw_text_center(160, 182, dojo.feedback_msg[0] ? dojo.feedback_msg : "NEXT CHALLENGE INCOMING!",
-                           kColGold, 1);
-    } else if (dojo.feedback_timer > 0.0f && dojo.feedback_msg[0]) {
-        c.draw_text_center(160, 176, dojo.feedback_msg, kColAmber, 1);
+    // Single clean Drill Card (x=12, y=28, w=296, h=154)
+    uint32_t d_border = dojo.payoff_active ? kColGreen : v_accent;
+    c.fill_rect(12, 28, 296, 154, kColPanel);
+    c.draw_rect(12, 28, 296, 154, d_border);
+    c.fill_rect(12, 28, 3, 154, d_border);
+
+    c.draw_text_center(160, 38, dojo.payoff_active ? "LOCKED!" : "STUDIO SITUATION",
+                       dojo.payoff_active ? kColGreen : kColDim, 1);
+
+    // Musical scenario prompt
+    size_t slen = str_len(step.scenario);
+    if (slen <= 42) {
+        c.draw_text_center(160, 56, step.scenario, kColText, 1);
     } else {
-        const char* prompt = step.needs_shift ? "HOLD SHIFT + PRESS TARGET" : "PRESS THE TARGET BUTTON / PAD";
-        c.draw_text_center(160, 176, prompt, kColDim, 1);
+        c.draw_text_wrapped(24, 52, 44, 2, step.scenario, kColText);
     }
 
-    // Score / Combo strip (y=202)
-    char scbuf[24] = "SCORE ";
-    str_append_uint(scbuf, sizeof(scbuf), st.score);
-    c.draw_text(10, 202, scbuf, kColText, 1);
+    // Feature name centered clearly
+    c.draw_text_center(160, 82, step.feature, d_border, 1);
+    c.fill_rect(28, 102, 264, 1, kColBorder);
 
-    char cmbuf[20] = "COMBO ";
-    str_append_int(cmbuf, sizeof(cmbuf), st.combo);
-    str_append(cmbuf, sizeof(cmbuf), "x");
-    c.draw_text_center(160, 202, cmbuf, st.combo >= 3 ? kColGold : kColCyan, 1);
+    // Action area: clean keycaps in Studio/Payoff, or calm recall cue in Reflex/Blitz
+    if (dojo.stage == 0 || dojo.payoff_active) {
+        c.draw_text_center(160, 112, dojo.payoff_active ? "EXECUTED:" : "PRESS SHORTCUT:",
+                           dojo.payoff_active ? kColGreen : kColDim, 1);
+        draw_keycaps(c, 160, 128, step.hint, dojo.payoff_active ? kColGreen : kColGold, true);
+    } else {
+        c.draw_text_center(160, 124, "RECALL & PRESS THE SHORTCUT", kColAmber, 1);
+        c.draw_text_center(160, 142, step.needs_shift ? "HINT: USES SHIFT + PAD" : "HINT: SINGLE MPC BUTTON", kColDim, 1);
+    }
 
-    uint16_t judged = st.perfect_count + st.good_count + st.miss_count;
-    uint8_t acc = (judged > 0) ? Engine::compute_accuracy(st.perfect_count, st.good_count, judged) : 100;
-    char accbuf[16] = "ACC ";
-    str_append_int(accbuf, sizeof(accbuf), acc);
-    str_append(accbuf, sizeof(accbuf), "%");
-    c.draw_text_right(310, 202, accbuf, acc >= 85 ? kColGreen : kColAmber, 1);
+    // Single clean bottom feedback zone (y=190..216) - no noisy score/combo/acc strip!
+    uint8_t pidx = (step.payoff_fx < 13) ? step.payoff_fx : 0;
+    if (dojo.payoff_active) {
+        c.fill_rect(12, 190, 296, 26, g_theme.is_light ? kColPanelHi : scale_col(kColGreen, 0.16f));
+        c.draw_rect(12, 190, 296, 26, kColGreen);
+        c.draw_text_center(160, 199, kPayoffBanners[pidx], kColGreen, 1);
+    } else if (dojo.feedback_timer > 0.0f && dojo.feedback_msg[0]) {
+        c.fill_rect(12, 190, 296, 26, g_theme.is_light ? kColPanelHi : scale_col(kColAmber, 0.14f));
+        c.draw_rect(12, 190, 296, 26, kColAmber);
+        c.draw_text_center(160, 199, dojo.feedback_msg, kColAmber, 1);
+    } else {
+        c.draw_text_center(160, 199, "B2 / WHEEL: OPEN EXPLANATION CARD", kColDim, 1);
+    }
 
-    c.draw_softkeys("B1:MAP", "B2:HINT/SKIP", "B3:RESTART");
+    c.draw_softkeys("B1:MAP", "B2:INFO CARD", "B3:RESTART");
 }
 
 float knob_lab_fx_value(const KnobLabState& kl, KnobFxParam fx) {

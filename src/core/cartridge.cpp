@@ -454,6 +454,10 @@ bool parse_shortcut_entry(JsonReader& r, Cartridge& out, LessonDef& lesson) {
                 if (!r.parse_string(st.feature, sizeof(st.feature))) return false;
             } else if (str_eq(key, "hint")) {
                 if (!r.parse_string(st.hint, sizeof(st.hint))) return false;
+            } else if (str_eq(key, "what") || str_eq(key, "desc")) {
+                if (!r.parse_string(st.what, sizeof(st.what))) return false;
+            } else if (str_eq(key, "when") || str_eq(key, "why")) {
+                if (!r.parse_string(st.when, sizeof(st.when))) return false;
             } else if (str_eq(key, "btn") || str_eq(key, "button")) {
                 char bname[24];
                 if (!r.parse_string(bname, sizeof(bname))) return false;
@@ -467,7 +471,7 @@ bool parse_shortcut_entry(JsonReader& r, Cartridge& out, LessonDef& lesson) {
                 bool b = false;
                 if (!r.parse_bool(b)) return false;
                 st.needs_shift = b;
-            } else if (str_eq(key, "time_limit_s") || str_eq(key, "time_limit")) {
+            } else if (str_eq(key, "time_limit_s") || str_eq(key, "time_limit") || str_eq(key, "time")) {
                 double n = 0.0;
                 if (!r.parse_number(n)) return false;
                 st.time_limit_s = clampf(static_cast<float>(n), 0.0f, 60.0f);
@@ -479,7 +483,7 @@ bool parse_shortcut_entry(JsonReader& r, Cartridge& out, LessonDef& lesson) {
                 } else {
                     double n = 0;
                     if (!r.parse_number(n)) return false;
-                    st.payoff_fx = static_cast<uint8_t>(clampi(static_cast<int>(n), 0, 7));
+                    st.payoff_fx = static_cast<uint8_t>(clampi(static_cast<int>(n), 0, 12));
                 }
             } else {
                 if (!r.skip_value()) return false;
@@ -1193,6 +1197,7 @@ void load_builtin_cartridge(Cartridge& out) {
         l.sub_count = 0;
 
         auto push_dojo = [&](const char* scen, const char* feat, const char* hint,
+                             const char* what, const char* when,
                              Button btn, int8_t pad, bool shift, float tl, uint8_t pfx) {
             if (out.dojo_pool_count >= kMaxDojoPool) return;
             ShortcutStep& st = out.dojo_pool[out.dojo_pool_count++];
@@ -1200,6 +1205,8 @@ void load_builtin_cartridge(Cartridge& out) {
             str_copy(st.scenario, sizeof(st.scenario), scen);
             str_copy(st.feature, sizeof(st.feature), feat);
             str_copy(st.hint, sizeof(st.hint), hint);
+            str_copy(st.what, sizeof(st.what), what);
+            str_copy(st.when, sizeof(st.when), when);
             st.btn = btn;
             st.pad = pad;
             st.needs_shift = shift;
@@ -1208,10 +1215,22 @@ void load_builtin_cartridge(Cartridge& out) {
             l.sub_count++;
         };
 
-        push_dojo("SOFT HITS NEED MAX PUNCH -> LOCK IT!", "FULL LEVEL", "SHIFT + P1", Button::Count, 0, true, 0.0f, 0);
-        push_dojo("FAST HI-HAT ROLL -> HOLD REPEAT!", "NOTE REPEAT", "NOTE REPEAT", Button::NoteRepeat, -1, false, 0.0f, 3);
-        push_dojo("SWITCH STANDARD / MIRRORED KIT!", "PAD BANK", "PAD BANK", Button::PadBank, -1, false, 7.0f, 4);
-        push_dojo("REMOVE LAST STRAY STEP!", "ERASE HIT", "ERASE", Button::Erase, -1, false, 4.5f, 2);
+        push_dojo("SOFT HITS NEED MAX PUNCH -> LOCK IT!", "FULL LEVEL", "SHIFT + P1",
+                  "Plays every pad hit at max volume, no matter how softly you tap.",
+                  "Use on kicks and snares when you want steady, punchy hits.",
+                  Button::Count, 0, true, 0.0f, 0);
+        push_dojo("FAST HI-HAT ROLL -> HOLD REPEAT!", "NOTE REPEAT", "NOTE REPEAT",
+                  "Hold with a pad to trigger tight 1/8 or 1/16 rhythmic rolls.",
+                  "Use for trap hi-hat rolls or snare fills without fast fingers.",
+                  Button::NoteRepeat, -1, false, 0.0f, 3);
+        push_dojo("SWITCH STANDARD / MIRRORED KIT!", "PAD BANK", "PAD BANK",
+                  "Switches pad banks (A-D) to access more sounds in your kit.",
+                  "Use when 16 pads are full and you want extra layers or chops.",
+                  Button::PadBank, -1, false, 7.0f, 4);
+        push_dojo("REMOVE LAST STRAY STEP!", "ERASE HIT", "ERASE",
+                  "Hold while the beat loops and hold a pad to wipe bad hits.",
+                  "Use right after a mistake instead of clearing the whole track.",
+                  Button::Erase, -1, false, 4.5f, 2);
 
         add_groove_backing(l, 4);
         finalize_lesson(l);

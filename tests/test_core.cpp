@@ -498,11 +498,57 @@ int test_shortcut_dojo() {
 
         // Select lesson via CampaignMap encoder or pad
         while (eng.selected_lesson() != lidx) eng.on_encoder(1);
-        eng.on_button(mq::Button::B3, true); // LessonIntro
+        eng.on_button(mq::Button::B3, true); // LessonIntro (defaults to Study Cards!)
         CHECK(eng.screen() == mq::Screen::LessonIntro);
+        CHECK(eng.dojo().study_mode == true);
         eng.render_frame(fb);
-        eng.on_button(mq::Button::B3, true); // Playing
+        eng.on_button(mq::Button::B3, true); // Playing (Study Cards deck)
         CHECK(eng.screen() == mq::Screen::Playing);
+        CHECK(eng.dojo().study_mode == true);
+
+        // Verify Study Card fields ("what" / "when"), card flipping, and hands-on try!
+        if (d == 0) {
+            const mq::ShortcutStep& s0 = cart.dojo_pool[l.sub_offset];
+            CHECK(s0.what[0] != '\0');
+            CHECK(s0.when[0] != '\0');
+            CHECK(s0.payoff_fx == 8); // Verify payoff 8..12 no longer clamped to 7!
+            eng.render_frame(fb);
+            // Try pressing card 0 shortcut right on the Study Card
+            if (s0.needs_shift) eng.on_button(mq::Button::Shift, true);
+            if (s0.btn != mq::Button::Count) {
+                eng.on_button(s0.btn, true);
+                eng.on_button(s0.btn, false);
+            } else if (s0.pad >= 0) {
+                eng.on_pad(s0.pad, 115, true);
+                eng.on_pad(s0.pad, 0, false);
+            }
+            if (s0.needs_shift) eng.on_button(mq::Button::Shift, false);
+            CHECK((eng.dojo().tried_mask & 1u) != 0);
+            CHECK(eng.dojo().step_idx == 0); // Stays on card until user flips!
+            eng.on_encoder(1);               // Flip to card 2
+            CHECK(eng.dojo().step_idx == 1);
+            eng.on_button(mq::Button::B2, true); // Flip to card 3
+            CHECK(eng.dojo().step_idx == 2);
+            eng.render_frame(fb);
+        }
+
+        // Start Drill from Study Cards via B3!
+        eng.on_button(mq::Button::B3, true);
+        CHECK(eng.screen() == mq::Screen::Playing);
+        CHECK(eng.dojo().study_mode == false);
+        CHECK(eng.dojo().step_idx == 0);
+
+        // Verify B2 Info Card peek pauses the drill timer!
+        if (d == 0) {
+            eng.on_button(mq::Button::B2, true);
+            CHECK(eng.dojo().peek_card == true);
+            float t_before = eng.dojo().step_timer;
+            eng.tick(0.5f);
+            CHECK(fabsf(eng.dojo().step_timer - t_before) < 0.001f);
+            eng.render_frame(fb);
+            eng.on_button(mq::Button::B2, true);
+            CHECK(eng.dojo().peek_card == false);
+        }
 
         for (int guard = 0; guard < 128 && eng.screen() == mq::Screen::Playing; ++guard) {
             uint16_t sidx = eng.dojo().step_idx;

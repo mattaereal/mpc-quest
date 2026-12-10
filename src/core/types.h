@@ -320,11 +320,13 @@ struct ShortcutStep {
     char scenario[46];   // Musical context prompt (e.g. "DEAD AIR ON KICK -> TRIM IT!")
     char feature[24];    // Feature name (e.g. "TRIM SAMPLE")
     char hint[18];       // Exact combo text (e.g. "SHIFT + P13")
+    char what[92];       // Plain-English explanation of what this MPC feature does
+    char when[92];       // Real beatmaking situation when to use it
     Button btn;          // Target Button (or Button::Count if pad combo)
     int8_t pad;          // Physical pad 0..15 if btn == Button::Count, else -1
     bool needs_shift;
     float time_limit_s;  // 0 = Studio Pace (no timer)
-    uint8_t payoff_fx;   // 0=punch, 1=trim, 2=erase, 3=roll, 4=chop, 5=bass, 6=mute, 7=filter
+    uint8_t payoff_fx;   // 0..12
 };
 
 struct KnobTarget {
@@ -460,6 +462,9 @@ struct DojoState {
     uint16_t step_idx;
     uint8_t stage;       // 0 = Studio Pace (no timer), 1 = Guided Reflex, 2 = Blitz
     uint8_t hearts;      // 3 hearts in Blitz
+    bool study_mode;     // true = calm Explanation Cards deck (read + try, zero timer)
+    bool peek_card;      // true = inline Explanation Card open during Drill (pauses timer)
+    uint32_t tried_mask; // bitmask of cards tried hands-on in Study Mode
     float step_timer;    // elapsed time on current prompt
     float payoff_timer;  // brief Before->After celebration pause
     bool payoff_active;
