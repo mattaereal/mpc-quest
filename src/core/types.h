@@ -474,22 +474,31 @@ struct DojoState {
 
 struct KnobLabState {
     uint16_t stage_idx;
-    bool blind_mode;      // false = Guided (visual target arc, max A), true = Blind Ear (max S)
-    bool peeking_target;  // true while B2 A/B Target preview is active
+    bool explore_mode;      // true = calm FX Sandbox (learn + hear live, zero target!)
+    bool explore_beat;      // false = clean sustained chord, true = full beat loop
+    uint8_t explore_fx_idx; // active FX card index in Sandbox (0..2)
+    bool explore_swept;     // true once user twisted active knob in Sandbox
+    bool peek_info;         // true = inline FX Info Card open during Challenge
+    bool blind_mode;        // false = Guided (visual target, max A), true = Blind Ear (max S)
+    bool peeking_target;    // true while B2 A/B Target preview is active
     float peek_timer;
-    float lock_timer;     // accumulates while knobs stay inside target tolerance
+    bool reveal_active;     // true briefly after B3 Lock In (shows result before next stage)
+    bool reveal_passed;     // true if Lock In matched target
+    float reveal_timer;
+    uint8_t tries_left;     // 3 attempts per stage (anti-brute-force)
+    float lock_timer;       // accumulates in Guided mode only (never auto-locks in Blind!)
     float cur_lpf;
     float cur_reso;
     float cur_hpf;
-    float cur_pan;        // 0..1 (0.5 = center)
-    float cur_gate_rate;  // 0..1
-    float cur_gate_depth; // 0..1
+    float cur_pan;          // 0..1 (0.5 = center)
+    float cur_gate_rate;    // 0..1
+    float cur_gate_depth;   // 0..1
     // Absolute hardware pot catch-up guard (prevents instant auto-pass)
     uint8_t start_raw[3];
     uint16_t travel_raw[3];
     bool hooked[3];
     float feedback_timer;
-    char feedback_msg[36];
+    char feedback_msg[42];
 };
 
 struct ChopLabState {

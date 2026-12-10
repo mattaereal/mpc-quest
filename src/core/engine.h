@@ -161,6 +161,10 @@ public:
     static uint8_t compute_accuracy(uint16_t perfect, uint16_t good, uint16_t total);
     static const char* button_short_name(Button btn);
     static const char* fx_param_name(KnobFxParam fx);
+    static const char* fx_full_name(KnobFxParam fx);
+    static const char* fx_what_desc(KnobFxParam fx);
+    static const char* fx_sound_desc(KnobFxParam fx);
+    int knob_lab_unique_fx(const LessonDef& l, Knob out_knob[3], KnobFxParam out_fx[3]) const;
     static void format_scale_note(const char* root_name, int semitones, char* out, size_t cap);
     static const char* scale_degree_label(int semitones);
 
@@ -194,6 +198,9 @@ private:
     void trigger_dojo_payoff(uint8_t payoff_fx);
     void start_dojo_drill(bool reset_stage_auto);
     void init_knob_stage(uint16_t stage_idx);
+    void init_knob_explore(uint8_t fx_idx);
+    void start_knob_challenge();
+    void submit_knob_lock_in();
     void apply_knob_lab_fx(bool use_target_preview);
     float get_knob_lab_fx_val(KnobFxParam fx) const;
     void set_knob_lab_fx_val(KnobFxParam fx, float norm);

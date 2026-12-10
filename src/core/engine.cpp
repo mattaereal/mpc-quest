@@ -180,15 +180,21 @@ void Engine::skip_boot() {
 void Engine::set_screen(Screen next) {
     if (screen_ != next) {
         if (next == Screen::LessonIntro &&
-            selected_lesson_ >= 0 && selected_lesson_ < cart_.lesson_count &&
-            cart_.lessons[selected_lesson_].mode == LessonMode::ShortcutDojo) {
+            selected_lesson_ >= 0 && selected_lesson_ < cart_.lesson_count) {
             const LessonDef& l = cart_.lessons[selected_lesson_];
-            mem_zero(&dojo_, sizeof(dojo_));
-            dojo_.hearts = 3;
-            dojo_.study_mode = true; // Default to calm Explanation Cards first!
-            dojo_stage_manual_ = false;
-            if (l.sub_count > 0 && l.sub_offset < cart_.dojo_pool_count) {
-                dojo_.stage = dojo_stage_for_step(cart_.dojo_pool[l.sub_offset]);
+            if (l.mode == LessonMode::ShortcutDojo) {
+                mem_zero(&dojo_, sizeof(dojo_));
+                dojo_.hearts = 3;
+                dojo_.study_mode = true; // Default to calm Explanation Cards first!
+                dojo_stage_manual_ = false;
+                if (l.sub_count > 0 && l.sub_offset < cart_.dojo_pool_count) {
+                    dojo_.stage = dojo_stage_for_step(cart_.dojo_pool[l.sub_offset]);
+                }
+            } else if (l.mode == LessonMode::KnobLab) {
+                mem_zero(&klab_, sizeof(klab_));
+                klab_.explore_mode = true; // Default to calm FX Sandbox first!
+                klab_.blind_mode = true;   // Anti-brute-force Blind Ear default when launching Challenge from Sandbox!
+                knob_blind_ = true;
             }
         }
         screen_ = next;
@@ -846,6 +852,77 @@ const char* Engine::fx_param_name(KnobFxParam fx) {
     }
 }
 
+const char* Engine::fx_full_name(KnobFxParam fx) {
+    switch (fx) {
+        case KnobFxParam::LowPass:   return "LOW-PASS FILTER (LPF)";
+        case KnobFxParam::Resonance: return "FILTER RESONANCE (Q)";
+        case KnobFxParam::HighPass:  return "HIGH-PASS FILTER (HPF)";
+        case KnobFxParam::Pan:       return "STEREO PANNER (L/R)";
+        case KnobFxParam::GateRate:  return "GATE SLICER RATE";
+        case KnobFxParam::GateDepth: return "GATE CHOP DEPTH";
+        default:                     return "SOUND FX";
+    }
+}
+
+const char* Engine::fx_what_desc(KnobFxParam fx) {
+    switch (fx) {
+        case KnobFxParam::LowPass:
+            return "Cuts bright high frequencies while keeping deep warm bass.";
+        case KnobFxParam::Resonance:
+            return "Boosts a sharp peak right at the filter cutoff frequency.";
+        case KnobFxParam::HighPass:
+            return "Removes heavy low bass while letting crisp highs pass.";
+        case KnobFxParam::Pan:
+            return "Moves the sound left or right across stereo speakers.";
+        case KnobFxParam::GateRate:
+            return "Controls how fast the rhythmic volume chopper slices audio.";
+        case KnobFxParam::GateDepth:
+            return "Controls how deeply each rhythmic slice dips to silence.";
+        default:
+            return "Shapes the tone and movement of your mix in real time.";
+    }
+}
+
+const char* Engine::fx_sound_desc(KnobFxParam fx) {
+    switch (fx) {
+        case KnobFxParam::LowPass:
+            return "Left = muffled underwater vibe. Right = crisp and open.";
+        case KnobFxParam::Resonance:
+            return "Low = smooth roll-off. High = whistling acid 303 bite.";
+        case KnobFxParam::HighPass:
+            return "Left = full punchy sub. Right = thin radio tension build.";
+        case KnobFxParam::Pan:
+            return "Left = left ear. Center = balanced. Right = right ear.";
+        case KnobFxParam::GateRate:
+            return "Left = slow pulsing wave. Right = fast 1/16 stutter.";
+        case KnobFxParam::GateDepth:
+            return "Left = solid uncut sound. Right = sharp gated chop.";
+        default:
+            return "Twist the active knob to hear the effect sweep live.";
+    }
+}
+
+int Engine::knob_lab_unique_fx(const LessonDef& l, Knob out_knob[3], KnobFxParam out_fx[3]) const {
+    int count = 0;
+    auto push_unique = [&](Knob k, KnobFxParam fx) {
+        if (k == Knob::Count || count >= 3) return;
+        for (int i = 0; i < count; ++i) {
+            if (out_fx[i] == fx) return;
+        }
+        out_knob[count] = k;
+        out_fx[count] = fx;
+        ++count;
+    };
+    for (uint16_t s = 0; s < l.sub_count; ++s) {
+        uint16_t pidx = static_cast<uint16_t>(l.sub_offset + s);
+        if (pidx >= cart_.knob_pool_count) break;
+        const KnobTarget& kt = cart_.knob_pool[pidx];
+        push_unique(kt.knob, kt.fx);
+        if (kt.knob2 != Knob::Count) push_unique(kt.knob2, kt.fx2);
+    }
+    return count;
+}
+
 void Engine::format_scale_note(const char* root_name, int semitones, char* out, size_t cap) {
     if (!out || cap == 0) return;
     if (!root_name || !root_name[0]) root_name = "C3";
@@ -911,11 +988,20 @@ const char* Engine::knob_hud_label(int k_idx_0_2) const {
         selected_lesson_ >= 0 && selected_lesson_ < cart_.lesson_count &&
         cart_.lessons[selected_lesson_].mode == LessonMode::KnobLab) {
         const LessonDef& l = cart_.lessons[selected_lesson_];
+        Knob k = (k_idx_0_2 == 0) ? Knob::K1 : (k_idx_0_2 == 1) ? Knob::K2 : Knob::K3;
+        if (klab_.explore_mode) {
+            Knob uk[3] = {Knob::Count, Knob::Count, Knob::Count};
+            KnobFxParam ufx[3] = {KnobFxParam::LowPass, KnobFxParam::LowPass, KnobFxParam::LowPass};
+            int ucnt = knob_lab_unique_fx(l, uk, ufx);
+            for (int i = 0; i < ucnt; ++i) {
+                if (uk[i] == k) return fx_param_name(ufx[i]);
+            }
+            return "---";
+        }
         if (klab_.stage_idx < l.sub_count) {
             uint16_t pool_idx = static_cast<uint16_t>(l.sub_offset + klab_.stage_idx);
             if (pool_idx < cart_.knob_pool_count) {
                 const KnobTarget& kt = cart_.knob_pool[pool_idx];
-                Knob k = (k_idx_0_2 == 0) ? Knob::K1 : (k_idx_0_2 == 1) ? Knob::K2 : Knob::K3;
                 if (kt.knob == k) return fx_param_name(kt.fx);
                 if (kt.knob2 != Knob::Count && kt.knob2 == k) return fx_param_name(kt.fx2);
                 return "---";
@@ -1187,8 +1273,14 @@ void Engine::init_knob_stage(uint16_t stage_idx) {
     }
 
     klab_.stage_idx = stage_idx;
+    klab_.explore_mode = false;
+    klab_.peek_info = false;
     klab_.peeking_target = false;
     klab_.peek_timer = 0.0f;
+    klab_.reveal_active = false;
+    klab_.reveal_passed = false;
+    klab_.reveal_timer = 0.0f;
+    klab_.tries_left = 3;
     klab_.lock_timer = 0.0f;
 
     const KnobTarget& kt = cart_.knob_pool[l.sub_offset + stage_idx];
@@ -1205,6 +1297,178 @@ void Engine::init_knob_stage(uint16_t stage_idx) {
         klab_.hooked[i] = false;
     }
     apply_knob_lab_fx(false);
+}
+
+void Engine::init_knob_explore(uint8_t fx_idx) {
+    const LessonDef& l = cart_.lessons[selected_lesson_];
+    Knob uk[3] = {Knob::K1, Knob::K2, Knob::K3};
+    KnobFxParam ufx[3] = {KnobFxParam::LowPass, KnobFxParam::Resonance, KnobFxParam::HighPass};
+    int ucnt = knob_lab_unique_fx(l, uk, ufx);
+    if (ucnt <= 0) ucnt = 1;
+
+    klab_.explore_mode = true;
+    klab_.explore_fx_idx = static_cast<uint8_t>(fx_idx % ucnt);
+    klab_.explore_swept = false;
+    klab_.peek_info = false;
+    klab_.peeking_target = false;
+    klab_.reveal_active = false;
+    klab_.lock_timer = 0.0f;
+
+    // Neutral defaults, plus acoustic context so Resonance & Gate are immediately audible!
+    klab_.cur_lpf = 1.0f;
+    klab_.cur_reso = 0.14f;
+    klab_.cur_hpf = 0.0f;
+    klab_.cur_pan = 0.5f;
+    klab_.cur_gate_rate = 0.55f;
+    klab_.cur_gate_depth = 0.0f;
+
+    KnobFxParam focus = ufx[klab_.explore_fx_idx];
+    if (focus == KnobFxParam::Resonance) {
+        klab_.cur_lpf = 0.44f; // Mid cutoff so Resonance Q peak rings clearly!
+        klab_.cur_reso = 0.20f;
+    } else if (focus == KnobFxParam::GateRate) {
+        klab_.cur_gate_depth = 0.80f; // Deep chop so turning Rate is unmistakably audible!
+        klab_.cur_gate_rate = 0.35f;
+    } else if (focus == KnobFxParam::GateDepth) {
+        klab_.cur_gate_rate = 0.65f; // Crisp 1/16 rate so raising Depth slices clearly!
+        klab_.cur_gate_depth = 0.25f;
+    }
+
+    for (int i = 0; i < 3; ++i) {
+        klab_.start_raw[i] = raw_knobs_[1 + i];
+        klab_.travel_raw[i] = 0;
+        klab_.hooked[i] = true; // Smooth instant response in Sandbox!
+    }
+    apply_knob_lab_fx(false);
+}
+
+void Engine::start_knob_challenge() {
+    const LessonDef& l = cart_.lessons[selected_lesson_];
+    bool use_blind = klab_.blind_mode;
+    mem_zero(&stats_, sizeof(stats_));
+    stats_.total_notes = l.sub_count;
+    mem_zero(&klab_, sizeof(klab_));
+    klab_.explore_mode = false;
+    klab_.blind_mode = use_blind;
+    song_beat_ = -0.001f;
+    last_click_beat_ = -1;
+    init_knob_stage(0);
+    audio_.trigger_click(true, 0.36f);
+    update_leds();
+}
+
+void Engine::submit_knob_lock_in() {
+    if (klab_.explore_mode || klab_.reveal_active) return;
+    const LessonDef& l = cart_.lessons[selected_lesson_];
+    if (klab_.stage_idx >= l.sub_count ||
+        static_cast<uint32_t>(l.sub_offset) + klab_.stage_idx >= cart_.knob_pool_count) {
+        finish_lesson();
+        return;
+    }
+
+    const KnobTarget& kt = cart_.knob_pool[l.sub_offset + klab_.stage_idx];
+    int k1_idx = static_cast<int>(kt.knob) - static_cast<int>(Knob::K1);
+    bool k1_hooked = (k1_idx >= 0 && k1_idx < 3) ? klab_.hooked[k1_idx] : false;
+    bool k2_hooked = true;
+    if (kt.knob2 != Knob::Count) {
+        int k2_idx = static_cast<int>(kt.knob2) - static_cast<int>(Knob::K1);
+        k2_hooked = (k2_idx >= 0 && k2_idx < 3) ? klab_.hooked[k2_idx] : false;
+    }
+    if (!k1_hooked || !k2_hooked) {
+        str_copy(klab_.feedback_msg, sizeof(klab_.feedback_msg), "TWIST THE ACTIVE KNOB FIRST!");
+        klab_.feedback_timer = 1.4f;
+        audio_.trigger_click(false, 0.32f);
+        return;
+    }
+
+    // Stop target preview so user hears their own locked mix
+    if (klab_.peeking_target) {
+        klab_.peeking_target = false;
+        klab_.peek_timer = 0.0f;
+        apply_knob_lab_fx(false);
+    }
+
+    float base_tol = (kt.tolerance > 0.02f) ? kt.tolerance : 0.09f;
+    float eff_tol = klab_.blind_mode ? (base_tol + 0.02f) : base_tol;
+    float v1 = get_knob_lab_fx_val(kt.fx);
+    float diff1 = v1 - kt.target;
+    bool ok1 = fabsf_mq(diff1) <= eff_tol;
+
+    bool ok2 = true;
+    float diff2 = 0.0f;
+    if (kt.knob2 != Knob::Count) {
+        float v2 = get_knob_lab_fx_val(kt.fx2);
+        diff2 = v2 - kt.target2;
+        ok2 = fabsf_mq(diff2) <= eff_tol;
+    }
+
+    if (ok1 && ok2) {
+        audio_.trigger_click(true, 0.55f);
+        save_.total_hits++;
+        if (klab_.tries_left >= 3) {
+            stats_.perfect_count++;
+            stats_.last_grade = HitGrade::Perfect;
+        } else {
+            stats_.good_count++;
+            stats_.last_grade = HitGrade::Good;
+        }
+        stats_.combo++;
+        if (stats_.combo > stats_.max_combo) stats_.max_combo = stats_.combo;
+        stats_.score += static_cast<uint32_t>((klab_.tries_left >= 3 ? 250 : 160) * combo_multiplier(stats_.combo));
+        stats_.grade_timer = 0.8f;
+        str_copy(klab_.feedback_msg, sizeof(klab_.feedback_msg),
+                 (klab_.tries_left >= 3) ? "NAILED IT! GREAT EAR!" : "MATCHED! GOOD ADJUSTMENT!");
+        klab_.feedback_timer = 1.5f;
+        klab_.reveal_active = true;
+        klab_.reveal_passed = true;
+        klab_.reveal_timer = 1.30f;
+        return;
+    }
+
+    // Missed: give musical directional coaching so their ear learns!
+    if (klab_.tries_left > 0) klab_.tries_left--;
+    KnobFxParam miss_fx = !ok1 ? kt.fx : kt.fx2;
+    float miss_diff = !ok1 ? diff1 : diff2;
+    const char* coach = "LISTEN TO TARGET (B2) & ADJUST!";
+    switch (miss_fx) {
+        case KnobFxParam::LowPass:
+            coach = (miss_diff > 0.0f) ? "TOO BRIGHT! CUT MORE HIGHS (LEFT)"
+                                       : "TOO MUFFLED! OPEN HIGHS (RIGHT)";
+            break;
+        case KnobFxParam::Resonance:
+            coach = (miss_diff < 0.0f) ? "TOO SMOOTH! ADD RESO BITE (RIGHT)"
+                                       : "TOO SHARP! LOWER RESO BITE (LEFT)";
+            break;
+        case KnobFxParam::HighPass:
+            coach = (miss_diff < 0.0f) ? "TOO BASSY! THIN LOWS MORE (RIGHT)"
+                                       : "TOO THIN! BRING BASS BACK (LEFT)";
+            break;
+        case KnobFxParam::Pan:
+            coach = (miss_diff < 0.0f) ? "TOO FAR LEFT! PAN MORE RIGHT"
+                                       : "TOO FAR RIGHT! PAN MORE LEFT";
+            break;
+        case KnobFxParam::GateRate:
+            coach = (miss_diff < 0.0f) ? "TOO SLOW! SPEED UP GATE (RIGHT)"
+                                       : "TOO FAST! SLOW DOWN GATE (LEFT)";
+            break;
+        case KnobFxParam::GateDepth:
+            coach = (miss_diff < 0.0f) ? "TOO SUBTLE! DEEPEN CHOP (RIGHT)"
+                                       : "TOO CHOPPY! SOFTEN GATE (LEFT)";
+            break;
+    }
+    str_copy(klab_.feedback_msg, sizeof(klab_.feedback_msg), coach);
+    klab_.feedback_timer = 2.0f;
+    audio_.trigger_click(false, 0.38f);
+
+    if (klab_.tries_left == 0) {
+        stats_.miss_count++;
+        stats_.combo = 0;
+        stats_.last_grade = HitGrade::Miss;
+        stats_.grade_timer = 0.8f;
+        klab_.reveal_active = true;
+        klab_.reveal_passed = false;
+        klab_.reveal_timer = 1.85f;
+    }
 }
 
 void Engine::start_lesson(int idx, bool watch_only) {
@@ -1302,6 +1566,8 @@ void Engine::start_lesson(int idx, bool watch_only) {
     }
 
     if (l.mode == LessonMode::KnobLab) {
+        bool intro_explore = preserve_intro_stage ? klab_.explore_mode : true;
+        bool intro_blind = preserve_intro_stage ? klab_.blind_mode : knob_blind_;
         if (!mix_saved_) {
             saved_ghost_mix_ = ghost_mix_;
             saved_backing_vol_ = backing_vol_;
@@ -1309,12 +1575,17 @@ void Engine::start_lesson(int idx, bool watch_only) {
             mix_saved_ = true;
         }
         mem_zero(&klab_, sizeof(klab_));
-        klab_.blind_mode = knob_blind_;
+        klab_.blind_mode = intro_blind;
+        klab_.explore_mode = intro_explore;
         stats_.total_notes = l.sub_count;
         song_beat_ = -0.001f;
         last_click_beat_ = -1;
-        init_knob_stage(0);
         if (l.sub_count == 0) return;
+        if (klab_.explore_mode) {
+            init_knob_explore(0);
+        } else {
+            init_knob_stage(0);
+        }
         set_screen(Screen::Playing);
         return;
     } else {
@@ -2323,7 +2594,18 @@ void Engine::on_button(Button btn, bool pressed) {
                     save_dirty_ = true;
                     audio_.trigger_click(true, 0.3f);
                 } else if (m == LessonMode::KnobLab) {
-                    knob_blind_ = !knob_blind_;
+                    if (klab_.explore_mode) {
+                        klab_.explore_mode = false;
+                        klab_.blind_mode = true;
+                        knob_blind_ = true;
+                    } else if (klab_.blind_mode) {
+                        klab_.blind_mode = false;
+                        knob_blind_ = false;
+                    } else {
+                        klab_.explore_mode = true;
+                        klab_.blind_mode = true;
+                        knob_blind_ = true;
+                    }
                     save_.knob_blind = knob_blind_ ? 1 : 0;
                     save_dirty_ = true;
                     audio_.trigger_click(true, 0.3f);
@@ -2622,17 +2904,43 @@ void Engine::on_button(Button btn, bool pressed) {
                     }
                 }
             } else if (m == LessonMode::KnobLab) {
-                if (btn == Button::B2) {
-                    if (paused_) break;
-                    klab_.peeking_target = !klab_.peeking_target;
-                    klab_.peek_timer = klab_.peeking_target ? 2.0f : 0.0f;
-                    apply_knob_lab_fx(klab_.peeking_target);
-                    str_copy(klab_.feedback_msg, sizeof(klab_.feedback_msg),
-                             klab_.peeking_target ? "PEEKING TARGET..." : "YOUR MIX");
-                    klab_.feedback_timer = 0.8f;
-                    audio_.trigger_click(klab_.peeking_target, 0.35f);
-                } else if (btn == Button::B3) {
-                    start_lesson(selected_lesson_, false);
+                if (klab_.explore_mode) {
+                    if (btn == Button::B2) {
+                        klab_.explore_beat = !klab_.explore_beat;
+                        song_beat_ = -0.001f;
+                        last_click_beat_ = -1;
+                        str_copy(klab_.feedback_msg, sizeof(klab_.feedback_msg),
+                                 klab_.explore_beat ? "SOUND: FULL BEAT LOOP" : "SOUND: CLEAN CHORD");
+                        klab_.feedback_timer = 1.2f;
+                        audio_.trigger_click(klab_.explore_beat, 0.30f);
+                    } else if (btn == Button::B3 || btn == Button::WheelPush) {
+                        start_knob_challenge();
+                    }
+                } else if (klab_.peek_info) {
+                    if (btn == Button::B2 || btn == Button::B3 || btn == Button::WheelPush) {
+                        klab_.peek_info = false;
+                        audio_.trigger_click(false, 0.28f);
+                    }
+                } else {
+                    if (btn == Button::B2) {
+                        if (paused_ || klab_.reveal_active) break;
+                        klab_.peeking_target = !klab_.peeking_target;
+                        klab_.peek_timer = klab_.peeking_target ? 2.5f : 0.0f;
+                        apply_knob_lab_fx(klab_.peeking_target);
+                        str_copy(klab_.feedback_msg, sizeof(klab_.feedback_msg),
+                                 klab_.peeking_target ? "HEARING TARGET (B)..." : "BACK TO YOUR MIX (A)");
+                        klab_.feedback_timer = 1.0f;
+                        audio_.trigger_click(klab_.peeking_target, 0.35f);
+                    } else if (btn == Button::B3 || btn == Button::WheelPush) {
+                        if (paused_) break;
+                        if (klab_.reveal_active) {
+                            klab_.reveal_active = false;
+                            klab_.reveal_timer = 0.0f;
+                            init_knob_stage(static_cast<uint16_t>(klab_.stage_idx + 1));
+                        } else {
+                            submit_knob_lock_in();
+                        }
+                    }
                 }
             } else if (m == LessonMode::ChopLab) {
                 if (clab_.phase == ChopPhase::Snipe) {
@@ -3030,6 +3338,39 @@ void Engine::on_knob(Knob knob, uint8_t value_0_127) {
         cart_.lessons[selected_lesson_].mode == LessonMode::KnobLab) {
         if (knob != Knob::K1 && knob != Knob::K2 && knob != Knob::K3) return;
         int ki = kslot - static_cast<int>(Knob::K1);
+        const LessonDef& l = cart_.lessons[selected_lesson_];
+
+        if (klab_.explore_mode) {
+            Knob uk[3] = {Knob::K1, Knob::K2, Knob::K3};
+            KnobFxParam ufx[3] = {KnobFxParam::LowPass, KnobFxParam::Resonance, KnobFxParam::HighPass};
+            int ucnt = knob_lab_unique_fx(l, uk, ufx);
+            int cur = (ucnt > 0) ? (klab_.explore_fx_idx % ucnt) : 0;
+            bool matched = false;
+            if (ucnt > 0 && uk[cur] == knob) {
+                set_knob_lab_fx_val(ufx[cur], norm);
+                klab_.explore_swept = true;
+                matched = true;
+            } else {
+                for (int i = 0; i < ucnt; ++i) {
+                    if (uk[i] == knob) {
+                        klab_.explore_fx_idx = static_cast<uint8_t>(i);
+                        set_knob_lab_fx_val(ufx[i], norm);
+                        klab_.explore_swept = true;
+                        matched = true;
+                        break;
+                    }
+                }
+            }
+            if (matched) {
+                apply_knob_lab_fx(false);
+            } else {
+                str_copy(klab_.feedback_msg, sizeof(klab_.feedback_msg), "TWIST THE ACTIVE KNOB ABOVE!");
+                klab_.feedback_timer = 0.9f;
+            }
+            return;
+        }
+
+        if (klab_.reveal_active) return;
 
         // Absolute hardware pot catch-up guard: ignore 1-tick jitter, require >= 4 ticks travel to hook
         if (!klab_.hooked[ki]) {
@@ -3047,7 +3388,6 @@ void Engine::on_knob(Knob knob, uint8_t value_0_127) {
             klab_.hooked[ki] = true;
         }
 
-        const LessonDef& l = cart_.lessons[selected_lesson_];
         if (klab_.stage_idx < l.sub_count &&
             static_cast<uint32_t>(l.sub_offset) + klab_.stage_idx < cart_.knob_pool_count) {
             const KnobTarget& kt = cart_.knob_pool[l.sub_offset + klab_.stage_idx];
@@ -3164,6 +3504,44 @@ void Engine::on_encoder(int delta) {
             slab_.feedback_timer = 0.9f;
             audio_.trigger_click(next_oct >= 0, 0.28f);
         }
+    } else if (screen_ == Screen::LessonIntro &&
+               cart_.lessons[selected_lesson_].mode == LessonMode::KnobLab) {
+        int m_idx = klab_.explore_mode ? 0 : (klab_.blind_mode ? 1 : 2);
+        m_idx = (m_idx + (delta > 0 ? 1 : 2)) % 3;
+        if (m_idx == 0) {
+            klab_.explore_mode = true;
+            klab_.blind_mode = true;
+            knob_blind_ = true;
+        } else if (m_idx == 1) {
+            klab_.explore_mode = false;
+            klab_.blind_mode = true;
+            knob_blind_ = true;
+        } else {
+            klab_.explore_mode = false;
+            klab_.blind_mode = false;
+            knob_blind_ = false;
+        }
+        save_.knob_blind = knob_blind_ ? 1 : 0;
+        save_dirty_ = true;
+        audio_.trigger_click(true, 0.24f);
+        update_leds();
+    } else if (screen_ == Screen::Playing &&
+               cart_.lessons[selected_lesson_].mode == LessonMode::KnobLab) {
+        const LessonDef& l = cart_.lessons[selected_lesson_];
+        if (klab_.explore_mode) {
+            Knob uk[3] = {Knob::K1, Knob::K2, Knob::K3};
+            KnobFxParam ufx[3] = {KnobFxParam::LowPass, KnobFxParam::Resonance, KnobFxParam::HighPass};
+            int ucnt = knob_lab_unique_fx(l, uk, ufx);
+            if (ucnt > 1) {
+                int next = (static_cast<int>(klab_.explore_fx_idx) + (delta > 0 ? 1 : -1) + ucnt) % ucnt;
+                init_knob_explore(static_cast<uint8_t>(next));
+                audio_.trigger_click(false, 0.24f);
+            }
+        } else if (!klab_.reveal_active) {
+            klab_.peek_info = !klab_.peek_info;
+            audio_.trigger_click(klab_.peek_info, 0.24f);
+        }
+        update_leds();
     } else if (screen_ == Screen::LessonIntro &&
                cart_.lessons[selected_lesson_].mode == LessonMode::ShortcutDojo) {
         int mode_idx = dojo_.study_mode ? 0 : (1 + clampi(dojo_.stage, 0, 2));
@@ -3508,16 +3886,43 @@ void Engine::update_playing_knob_lab(float dt) {
 
     float prev_beat = song_beat_;
     song_beat_ += dt * beats_per_sec;
+
+    if (klab_.feedback_timer > 0.0f) {
+        klab_.feedback_timer = clampf(klab_.feedback_timer - dt, 0.0f, 2.5f);
+    }
+
+    // FX Sandbox mode: clean sustained Rhodes chords (or full beat via B2) with zero timer/target!
+    if (klab_.explore_mode) {
+        if (klab_.explore_beat) {
+            if (song_beat_ >= loop_beats) {
+                trigger_backing_window(prev_beat, loop_beats, 0.85f);
+                song_beat_ -= loop_beats;
+                prev_beat = -0.001f;
+            }
+            trigger_backing_window(prev_beat, song_beat_, 0.85f);
+        } else {
+            if (song_beat_ >= 8.0f) {
+                song_beat_ -= 8.0f;
+                prev_beat = -0.001f;
+            }
+            // Warm sustained chords every 4 beats (Dm9 on Beat 1, Cmaj9 on Beat 5) so FX changes stand out!
+            if ((prev_beat < 0.0f && song_beat_ >= 0.0f)) {
+                trigger_kit_slot(12, 108, 0.92f);
+                trigger_kit_slot(16, 94, 0.78f);
+            } else if (prev_beat < 4.0f && song_beat_ >= 4.0f) {
+                trigger_kit_slot(14, 106, 0.92f);
+                trigger_kit_slot(18, 92, 0.78f);
+            }
+        }
+        return;
+    }
+
     if (song_beat_ >= loop_beats) {
         trigger_backing_window(prev_beat, loop_beats, 0.85f);
         song_beat_ -= loop_beats;
         prev_beat = -0.001f;
     }
     trigger_backing_window(prev_beat, song_beat_, 0.85f);
-
-    if (klab_.feedback_timer > 0.0f) {
-        klab_.feedback_timer = clampf(klab_.feedback_timer - dt, 0.0f, 2.0f);
-    }
 
     if (klab_.peeking_target) {
         klab_.peek_timer -= dt;
@@ -3528,12 +3933,34 @@ void Engine::update_playing_knob_lab(float dt) {
         }
     }
 
+    if (klab_.reveal_active) {
+        klab_.reveal_timer -= dt;
+        if (klab_.reveal_timer <= 0.0f) {
+            klab_.reveal_active = false;
+            klab_.reveal_timer = 0.0f;
+            init_knob_stage(static_cast<uint16_t>(klab_.stage_idx + 1));
+        }
+        return;
+    }
+
+    if (klab_.peek_info) {
+        klab_.lock_timer = 0.0f;
+        return;
+    }
+
     if (klab_.stage_idx >= l.sub_count ||
         static_cast<uint32_t>(l.sub_offset) + klab_.stage_idx >= cart_.knob_pool_count) {
         finish_lesson();
         return;
     }
 
+    // Anti-brute-force: Blind Ear NEVER auto-locks on sweep! User MUST press B3: LOCK IN!
+    if (klab_.blind_mode) {
+        klab_.lock_timer = 0.0f;
+        return;
+    }
+
+    // Guided mode: still allows B3: LOCK IN! immediately, or steady hold inside target zone
     const KnobTarget& kt = cart_.knob_pool[l.sub_offset + klab_.stage_idx];
     int k1_idx = static_cast<int>(kt.knob) - static_cast<int>(Knob::K1);
     bool k1_hooked = (k1_idx >= 0 && k1_idx < 3) ? klab_.hooked[k1_idx] : false;
@@ -3557,9 +3984,11 @@ void Engine::update_playing_knob_lab(float dt) {
             stats_.score += static_cast<uint32_t>(250 * combo_multiplier(stats_.combo));
             stats_.last_grade = HitGrade::Perfect;
             stats_.grade_timer = 0.7f;
-            str_copy(klab_.feedback_msg, sizeof(klab_.feedback_msg), "LOCKED! NICE EAR!");
-            klab_.feedback_timer = 0.9f;
-            init_knob_stage(static_cast<uint16_t>(klab_.stage_idx + 1));
+            str_copy(klab_.feedback_msg, sizeof(klab_.feedback_msg), "LOCKED! NOW TRY BLIND EAR!");
+            klab_.feedback_timer = 1.2f;
+            klab_.reveal_active = true;
+            klab_.reveal_passed = true;
+            klab_.reveal_timer = 1.1f;
         }
     } else {
         klab_.lock_timer = 0.0f;

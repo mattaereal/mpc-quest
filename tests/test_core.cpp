@@ -637,54 +637,79 @@ int test_knob_lab() {
     CHECK(eng.screen() == mq::Screen::CampaignMap);
     CHECK(eng.hub_lesson_count() >= 1);
 
-    eng.on_button(mq::Button::B3, true); // LessonIntro
+    eng.on_button(mq::Button::B3, true); // LessonIntro (defaults to FX Sandbox!)
     CHECK(eng.screen() == mq::Screen::LessonIntro);
+    CHECK(eng.knob_lab().explore_mode == true);
     eng.render_frame(fb);
-    eng.on_button(mq::Button::B3, true); // Playing
+    eng.on_button(mq::Button::B3, true); // Playing (FX Sandbox!)
     CHECK(eng.screen() == mq::Screen::Playing);
+    CHECK(eng.knob_lab().explore_mode == true);
 
     const mq::LessonDef& l = eng.cartridge().lessons[eng.selected_lesson()];
     CHECK(l.mode == mq::LessonMode::KnobLab);
     CHECK(l.sub_count >= 1);
     const mq::KnobTarget& kt = eng.cartridge().knob_pool[l.sub_offset];
 
+    // Sandbox: live sweep sets explore_swept & B2 toggles CHORD/BEAT!
+    eng.on_knob(kt.knob, 40);
+    CHECK(eng.knob_lab().explore_swept == true);
+    eng.on_button(mq::Button::B2, true);
+    CHECK(eng.knob_lab().explore_beat == true);
+    eng.render_frame(fb);
+
+    // Press B3 to launch Blind Ear Challenge (anti-brute-force!)
+    eng.on_button(mq::Button::B3, true);
+    CHECK(eng.knob_lab().explore_mode == false);
+    CHECK(eng.knob_lab().blind_mode == true);
+    CHECK(eng.knob_lab().tries_left == 3);
+
     int k_idx = static_cast<int>(kt.knob) - static_cast<int>(mq::Knob::K1);
     CHECK(k_idx >= 0 && k_idx <= 2);
     CHECK(!eng.knob_lab().hooked[k_idx]);
 
-    // Travel < 4 ticks must NOT hook or accumulate lock_timer
+    // Travel < 4 ticks must NOT hook pot
     uint8_t sraw = eng.knob_lab().start_raw[k_idx];
     uint8_t tiny = (sraw < 125) ? static_cast<uint8_t>(sraw + 2) : static_cast<uint8_t>(sraw - 2);
     eng.on_knob(kt.knob, tiny);
     CHECK(!eng.knob_lab().hooked[k_idx]);
-    for (int i = 0; i < 40; ++i) eng.tick(0.02f);
-    CHECK(eng.knob_lab().lock_timer == 0.0f);
     CHECK(eng.knob_lab().stage_idx == 0);
 
-    // B2 Peek Target activates audio target preview banner
+    // B2 Hear Target activates A/B audio preview banner
     eng.on_button(mq::Button::B2, true);
     CHECK(eng.knob_lab().peeking_target);
     eng.render_frame(fb);
     for (int i = 0; i < 160 && eng.knob_lab().peeking_target; ++i) eng.tick(0.02f);
     CHECK(!eng.knob_lab().peeking_target);
 
-    // Move knob >= 4 ticks to hook pot, then dial to target
-    uint8_t tgt_raw = static_cast<uint8_t>(mq::clampf(kt.target, 0.0f, 1.0f) * 127.0f + 0.5f);
-    uint8_t away = (sraw < 110) ? static_cast<uint8_t>(sraw + 14) : static_cast<uint8_t>(sraw - 14);
-    eng.on_knob(kt.knob, away);
+    // Hook pot (>= 4 ticks) and test wrong B3 Lock In -> directional coaching & 1 try spent!
+    uint8_t wrong_raw = (kt.target < 0.5f) ? 120 : 8;
+    eng.on_knob(kt.knob, wrong_raw);
     CHECK(eng.knob_lab().hooked[k_idx]);
-    eng.on_knob(kt.knob, tgt_raw);
-
     if (kt.knob2 != mq::Knob::Count) {
         int k2_idx = static_cast<int>(kt.knob2) - static_cast<int>(mq::Knob::K1);
         uint8_t s2 = eng.knob_lab().start_raw[k2_idx];
         uint8_t away2 = (s2 < 110) ? static_cast<uint8_t>(s2 + 14) : static_cast<uint8_t>(s2 - 14);
-        uint8_t tgt2_raw = static_cast<uint8_t>(mq::clampf(kt.target2, 0.0f, 1.0f) * 127.0f + 0.5f);
         eng.on_knob(kt.knob2, away2);
-        CHECK(eng.knob_lab().hooked[k2_idx]);
+    }
+    eng.on_button(mq::Button::B3, true);
+    CHECK(eng.knob_lab().tries_left == 2);
+    CHECK(eng.knob_lab().feedback_msg[0] != '\0');
+    CHECK(!eng.knob_lab().reveal_active);
+
+    // Anti-brute-force check: dialing right onto target in Blind Ear must NOT auto-lock!
+    uint8_t tgt_raw = static_cast<uint8_t>(mq::clampf(kt.target, 0.0f, 1.0f) * 127.0f + 0.5f);
+    eng.on_knob(kt.knob, tgt_raw);
+    if (kt.knob2 != mq::Knob::Count) {
+        uint8_t tgt2_raw = static_cast<uint8_t>(mq::clampf(kt.target2, 0.0f, 1.0f) * 127.0f + 0.5f);
         eng.on_knob(kt.knob2, tgt2_raw);
     }
+    for (int i = 0; i < 80; ++i) eng.tick(0.02f);
+    CHECK(eng.knob_lab().stage_idx == 0);
+    CHECK(!eng.knob_lab().reveal_active);
 
+    // Pressing B3 Lock In now passes cleanly and advances after reveal!
+    eng.on_button(mq::Button::B3, true);
+    CHECK(eng.knob_lab().reveal_active && eng.knob_lab().reveal_passed);
     eng.render_frame(fb);
     for (int i = 0; i < 160 && eng.screen() == mq::Screen::Playing && eng.knob_lab().stage_idx == 0; ++i) {
         eng.tick(0.02f);
