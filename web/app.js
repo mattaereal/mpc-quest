@@ -3,7 +3,7 @@
 
 (function () {
   const SAVE_KEY = "mpc_quest_save_v1";
-  const WASM_URL = "mpc_quest.wasm?v=0.7.0";
+  const WASM_URL = "mpc_quest.wasm?v=0.7.1";
   const INDEX_URLS = [
     { indexUrl: "../cartridges/index.json", baseUrl: "../cartridges/" },
     { indexUrl: "cartridges/index.json", baseUrl: "cartridges/" },
@@ -225,7 +225,7 @@
     } catch (_) {
       audioCtx = new AudioContextCtor();
     }
-    const bufSize = 256;
+    const bufSize = 512;
     audioNode = audioCtx.createScriptProcessor(bufSize, 0, 2);
     audioNode.onaudioprocess = (ev) => {
       const outL = ev.outputBuffer.getChannelData(0);

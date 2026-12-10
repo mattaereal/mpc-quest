@@ -109,9 +109,9 @@ def mix_into(dst: list[float], src: list[float], start_idx: int, gain: float = 1
 # Punchy Analog / MPC One-Shot Drum Synthesizers
 # ---------------------------------------------------------------------------
 
-def synth_kick(dur_s: float = 0.38, f_start: float = 175.0, f_end: float = 47.0,
-               pitch_tau: float = 0.036, body_tau: float = 0.145, click_amt: float = 0.36,
-               drive: float = 1.9, seed: int = 11) -> list[float]:
+def synth_kick(dur_s: float = 0.38, f_start: float = 165.0, f_end: float = 49.0,
+               pitch_tau: float = 0.032, body_tau: float = 0.125, click_amt: float = 0.30,
+               drive: float = 1.12, seed: int = 11) -> list[float]:
     rng = random.Random(seed)
     n = int(SR * dur_s)
     out = [0.0] * n
@@ -121,25 +121,27 @@ def synth_kick(dur_s: float = 0.38, f_start: float = 175.0, f_end: float = 47.0,
         freq = f_end + (f_start - f_end) * math.exp(-t / pitch_tau)
         ph += TWO_PI * freq / SR
         env = math.exp(-t / body_tau)
-        sub = math.sin(ph) + 0.22 * math.sin(ph * 2.0) * math.exp(-t / 0.06)
-        click = (math.sin(TWO_PI * 1950.0 * t) * 0.55 + (rng.uniform(-1.0, 1.0)) * 0.45) * math.exp(-t / 0.0045) * click_amt
+        # Clean, deep, round sub punch without square-wave clipping!
+        sub = math.sin(ph) + 0.12 * math.sin(ph * 2.0) * math.exp(-t / 0.04)
+        click = (math.sin(TWO_PI * 1850.0 * t) * 0.65 + (rng.uniform(-1.0, 1.0)) * 0.35) * math.exp(-t / 0.004) * click_amt
         out[i] = soft_clip(sub * env + click, drive)
     return out
 
 
-def synth_808_kick(dur_s: float = 0.68, note_midi: float = 36.0, drive: float = 1.85) -> list[float]:
+def synth_808_kick(dur_s: float = 0.68, note_midi: float = 36.0, drive: float = 1.10) -> list[float]:
     f_end = midi_to_hz(note_midi)
-    f_start = f_end * 3.8
+    f_start = f_end * 3.4
     n = int(SR * dur_s)
     out = [0.0] * n
     ph = 0.0
     for i in range(n):
         t = i / SR
-        freq = f_end + (f_start - f_end) * math.exp(-t / 0.028)
+        freq = f_end + (f_start - f_end) * math.exp(-t / 0.025)
         ph += TWO_PI * freq / SR
-        env = math.exp(-t / 0.29)
-        body = math.sin(ph) + 0.28 * math.sin(ph * 2.0) * math.exp(-t / 0.16) + 0.10 * math.sin(ph * 3.0) * math.exp(-t / 0.09)
-        punch = math.sin(TWO_PI * 1200.0 * t) * math.exp(-t / 0.003) * 0.22
+        env = math.exp(-t / 0.26)
+        # Round, clean, warm 808 sub (subtle 2nd harmonic only for small speakers, zero harsh fuzz!)
+        body = math.sin(ph) + 0.14 * math.sin(ph * 2.0) * math.exp(-t / 0.14)
+        punch = math.sin(TWO_PI * 1100.0 * t) * math.exp(-t / 0.003) * 0.16
         out[i] = soft_clip(body * env + punch, drive)
     return out
 
@@ -676,12 +678,12 @@ def upgrade_cartridge_01() -> None:
     kdir = cdir / "kits"
 
     print("Synthesizing punchier core drums + 3 new genre backing loops for 01-day-one-beats...")
-    write_wav_mono(kdir / "kick.wav", synth_kick(0.36, 178.0, 48.0, 0.034, 0.140, 0.42, 2.0, seed=101))
-    write_wav_mono(kdir / "snare.wav", synth_snare(0.28, 196.0, 0.088, 0.64, 0.98, 1.75, seed=102))
-    write_wav_mono(kdir / "hat_closed.wav", synth_hat(0.085, 0.028, 325.0, 0.72, seed=103))
-    write_wav_mono(kdir / "hat_open.wav", synth_hat(0.34, 0.145, 325.0, 0.74, seed=104))
-    write_wav_mono(kdir / "kick_808.wav", synth_808_kick(0.66, 38.0, 1.9))  # D1
-    write_wav_mono(kdir / "clap.wav", synth_clap(0.28, 0.084, seed=105))
+    write_wav_mono(kdir / "kick.wav", synth_kick(0.36, 168.0, 49.0, 0.030, 0.120, 0.32, 1.12, seed=101), target_peak=0.82)
+    write_wav_mono(kdir / "snare.wav", synth_snare(0.28, 196.0, 0.088, 0.64, 0.98, 1.45, seed=102), target_peak=0.84)
+    write_wav_mono(kdir / "hat_closed.wav", synth_hat(0.085, 0.028, 325.0, 0.72, seed=103), target_peak=0.82)
+    write_wav_mono(kdir / "hat_open.wav", synth_hat(0.34, 0.145, 325.0, 0.74, seed=104), target_peak=0.80)
+    write_wav_mono(kdir / "kick_808.wav", synth_808_kick(0.66, 38.0, 1.10), target_peak=0.80)  # D1
+    write_wav_mono(kdir / "clap.wav", synth_clap(0.28, 0.084, seed=105), target_peak=0.84)
 
     # 3 new lush 2-bar backing loops (slots 21, 22, 23)
     write_wav_mono(kdir / "bg_house_120.wav", make_bg_house_120(), target_peak=0.86, fade_in_ms=2.0, fade_out_ms=12.0)
@@ -941,12 +943,12 @@ def build_cartridge_03() -> None:
     kdir.mkdir(parents=True, exist_ok=True)
 
     print("Synthesizing 909/Synthwave/Garage/Trap kit + 4 backing loops for 03-modern-grooves...")
-    write_wav_mono(kdir / "kick_909.wav", synth_kick(0.34, 210.0, 52.0, 0.026, 0.135, 0.52, 2.1, seed=301))
-    write_wav_mono(kdir / "snare_909.wav", synth_snare(0.28, 218.0, 0.095, 0.58, 1.05, 1.8, seed=302))
-    write_wav_mono(kdir / "hat_909_cl.wav", synth_hat(0.075, 0.024, 380.0, 0.78, seed=303))
-    write_wav_mono(kdir / "hat_909_op.wav", synth_hat(0.36, 0.155, 380.0, 0.80, seed=304))
-    write_wav_mono(kdir / "sub_808_f.wav", synth_808_kick(0.70, 41.0, 1.95))  # F1
-    write_wav_mono(kdir / "clap_trap.wav", synth_clap(0.27, 0.082, seed=305))
+    write_wav_mono(kdir / "kick_909.wav", synth_kick(0.34, 195.0, 52.0, 0.024, 0.120, 0.36, 1.15, seed=301), target_peak=0.82)
+    write_wav_mono(kdir / "snare_909.wav", synth_snare(0.28, 218.0, 0.095, 0.58, 1.05, 1.45, seed=302), target_peak=0.84)
+    write_wav_mono(kdir / "hat_909_cl.wav", synth_hat(0.075, 0.024, 380.0, 0.78, seed=303), target_peak=0.82)
+    write_wav_mono(kdir / "hat_909_op.wav", synth_hat(0.36, 0.155, 380.0, 0.80, seed=304), target_peak=0.80)
+    write_wav_mono(kdir / "sub_808_f.wav", synth_808_kick(0.70, 41.0, 1.10), target_peak=0.80)  # F1
+    write_wav_mono(kdir / "clap_trap.wav", synth_clap(0.27, 0.082, seed=305), target_peak=0.84)
     write_wav_mono(kdir / "shaker.wav", synth_shaker(0.10, seed=306))
     write_wav_mono(kdir / "ride_909.wav", synth_ride(0.48, seed=307))
     write_wav_mono(kdir / "tom_909_lo.wav", synth_tom(0.28, 155.0, 82.0))

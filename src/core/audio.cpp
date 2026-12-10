@@ -28,6 +28,15 @@ inline int16_t float_to_s16(float x) {
     return static_cast<int16_t>(x * 32767.0f);
 }
 
+inline float soft_limit(float x) {
+    // 100% linear (0.00% THD!) up to 0.85; smooth transparent soft-knee into [-0.99, +0.99] above 0.85
+    const float kKnee = 0.85f;
+    const float kHead = 0.14f;
+    if (x > kKnee) return kKnee + kHead * tanhf_mq((x - kKnee) * (1.0f / kHead));
+    if (x < -kKnee) return -kKnee - kHead * tanhf_mq((-x - kKnee) * (1.0f / kHead));
+    return x;
+}
+
 inline float xorshift_noise(uint32_t& state) {
     state ^= state << 13;
     state ^= state >> 17;
@@ -608,10 +617,10 @@ void AudioEngine::drain_triggers() {
                 sc_env_ = clampf(sc_env_ + cmd.velocity * 0.95f, 0.0f, 1.0f);
             }
         } else if (cmd.slot < 12) {
-            // Snares, claps, hats, toms, rimshot, perc
+            // Snares, claps, hats, toms, rimshot, perc (keep low tom tighter so lows stay clean!)
             vc.bus = 1;
             bool is_hat = (cmd.slot == 2 || cmd.slot == 3 || cmd.slot == 6);
-            vc.rev_send = is_hat ? 0.09f : 0.28f;
+            vc.rev_send = is_hat ? 0.08f : (cmd.slot == 8 ? 0.12f : 0.24f);
             vc.dly_send = (cmd.slot == 1 || cmd.slot == 5 || cmd.slot == 9) ? 0.14f : 0.04f;
         } else if (cmd.slot >= 16 && cmd.slot <= 19) {
             // Bass notes: dry low-end, mono punch
@@ -631,8 +640,8 @@ void AudioEngine::drain_triggers() {
         vc.frames_played = 0;
         vc.pos_frac = 0.0f;
         vc.playback_rate = rate;
-        vc.gain_l = cmd.gain * cosf_mq(angle) * 1.12f;
-        vc.gain_r = cmd.gain * sinf_mq(angle) * 1.12f;
+        vc.gain_l = cmd.gain * cosf_mq(angle) * 0.90f;
+        vc.gain_r = cmd.gain * sinf_mq(angle) * 0.90f;
         // Per-voice velocity-to-LPF brightness (soft hits sound warm/tucked, hard hits crack bright!)
         vc.vel_lp_alpha = (cmd.kind == 0 && cmd.velocity < 0.86f)
             ? clampf(0.24f + cmd.velocity * 0.88f, 0.24f, 1.0f)
@@ -916,21 +925,22 @@ void AudioEngine::render(float* out_l, float* out_r, int frames) {
             float a2 = g * a1;
             float a3 = g * a2;
 
-            float in_l = mix_l * 0.78f;
+            float in_l = mix_l * 0.85f;
             float v3_l = in_l - svf_lp_ic2_l_;
             float v1_l = a1 * svf_lp_ic1_l_ + a2 * v3_l;
             float v2_l = svf_lp_ic2_l_ + a2 * svf_lp_ic1_l_ + a3 * v3_l;
-            svf_lp_ic1_l_ = tanhf_mq(2.0f * v1_l - svf_lp_ic1_l_);
-            svf_lp_ic2_l_ = tanhf_mq(2.0f * v2_l - svf_lp_ic2_l_);
-            mix_l = mix_l * (1.0f - lpf_wet) + (v2_l * 1.25f) * lpf_wet;
+            // Keep SVF integrators completely linear on normal bass; only soft-limit extreme resonance!
+            svf_lp_ic1_l_ = soft_limit(2.0f * v1_l - svf_lp_ic1_l_);
+            svf_lp_ic2_l_ = clampf(2.0f * v2_l - svf_lp_ic2_l_, -3.0f, 3.0f);
+            mix_l = mix_l * (1.0f - lpf_wet) + (v2_l * (1.0f / 0.85f)) * lpf_wet;
 
-            float in_r = mix_r * 0.78f;
+            float in_r = mix_r * 0.85f;
             float v3_r = in_r - svf_lp_ic2_r_;
             float v1_r = a1 * svf_lp_ic1_r_ + a2 * v3_r;
             float v2_r = svf_lp_ic2_r_ + a2 * svf_lp_ic1_r_ + a3 * v3_r;
-            svf_lp_ic1_r_ = tanhf_mq(2.0f * v1_r - svf_lp_ic1_r_);
-            svf_lp_ic2_r_ = tanhf_mq(2.0f * v2_r - svf_lp_ic2_r_);
-            mix_r = mix_r * (1.0f - lpf_wet) + (v2_r * 1.25f) * lpf_wet;
+            svf_lp_ic1_r_ = soft_limit(2.0f * v1_r - svf_lp_ic1_r_);
+            svf_lp_ic2_r_ = clampf(2.0f * v2_r - svf_lp_ic2_r_, -3.0f, 3.0f);
+            mix_r = mix_r * (1.0f - lpf_wet) + (v2_r * (1.0f / 0.85f)) * lpf_wet;
         } else {
             svf_lp_ic1_l_ *= 0.99f; svf_lp_ic2_l_ *= 0.99f;
             svf_lp_ic1_r_ *= 0.99f; svf_lp_ic2_r_ *= 0.99f;
@@ -999,19 +1009,20 @@ void AudioEngine::render(float* out_l, float* out_r, int frames) {
             mix_r = mix_r * (1.0f - sm_lofi_) + lofi_hold_r_ * sm_lofi_;
         }
 
-        // 6. Master Drum Bus Glue Compressor + Tape Saturation BEFORE MainVolume!
+        // 6. Clean Master Bus Glue Compressor + Transparent Soft-Knee Limiter (0% THD on clean bass!)
         float peak = fabsf_mq(mix_l);
         float pr = fabsf_mq(mix_r);
         if (pr > peak) peak = pr;
-        float coeff = (peak > comp_env_) ? 0.0028f : 0.00028f; // ~8ms attack (preserves transient!), ~85ms release
+        // Slow smooth release (~190ms) eliminates low-frequency ripple modulation on kicks/808s/toms!
+        float coeff = (peak > comp_env_) ? 0.0020f : 0.00012f;
         comp_env_ += coeff * (peak - comp_env_);
-        float comp_gain = 1.12f;
-        if (comp_env_ > 0.58f) {
-            float over = comp_env_ - 0.58f;
-            comp_gain = (0.58f + over * 0.35f) / comp_env_ * 1.12f;
+        float comp_gain = 1.0f;
+        if (comp_env_ > 0.78f) {
+            float over = comp_env_ - 0.78f;
+            comp_gain = (0.78f + over * 0.40f) / comp_env_;
         }
-        mix_l = tanhf_mq(mix_l * comp_gain);
-        mix_r = tanhf_mq(mix_r * comp_gain);
+        mix_l = soft_limit(mix_l * comp_gain);
+        mix_r = soft_limit(mix_r * comp_gain);
 
         // Clean post-limiter volume attenuator (volume never alters tone/distortion!)
         out_l[i] = mix_l * vol;
