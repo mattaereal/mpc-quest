@@ -44,6 +44,7 @@ struct OfflineVoice {
     bool active;
     int8_t choke_group;
     uint32_t offset;
+    uint32_t start_frame;
     uint32_t end_frame;
     uint32_t pos_int;
     uint32_t frames_played;
@@ -55,7 +56,16 @@ struct OfflineVoice {
     float inv_atk_frames;
     float rel_src_frames;
     float inv_rel_src_frames;
+    uint16_t choke_rem;
 };
+
+inline float offline_soft_limit(float x) {
+    float ax = x < 0.0f ? -x : x;
+    if (ax <= 0.85f) return x;
+    float over = ax - 0.85f;
+    float shaped = 0.85f + 0.14f * (over / (over + 0.14f));
+    return x < 0.0f ? -shaped : shaped;
+}
 
 struct OfflineMixer {
     OfflineVoice voices[kMaxVoices];
@@ -75,13 +85,8 @@ struct OfflineMixer {
         if (choke_group >= 0) {
             for (int i = 0; i < kMaxVoices; ++i) {
                 if (voices[i].active && voices[i].choke_group == choke_group) {
-                    if (voices[i].rel_src_frames > 0.0f) {
-                        uint32_t fe = voices[i].pos_int + static_cast<uint32_t>(132.0f * voices[i].playback_rate);
-                        if (fe < voices[i].end_frame) voices[i].end_frame = fe;
-                        voices[i].choke_group = -1;
-                    } else {
-                        voices[i].active = false;
-                    }
+                    if (voices[i].choke_rem == 0) voices[i].choke_rem = 132; // 3ms zero-click choke fade
+                    voices[i].choke_group = -1;
                 }
             }
         }
@@ -98,13 +103,15 @@ struct OfflineMixer {
         vc.active = true;
         vc.choke_group = choke_group;
         vc.offset = ss.offset;
+        vc.start_frame = sf;
         vc.end_frame = ef;
         vc.pos_int = sf;
         vc.frames_played = 0;
         vc.pos_frac = 0.0f;
         vc.playback_rate = rate;
-        vc.gain_l = gain * cosf_mq(angle) * 1.15f;
-        vc.gain_r = gain * sinf_mq(angle) * 1.15f;
+        vc.gain_l = gain * cosf_mq(angle) * 0.90f;
+        vc.gain_r = gain * sinf_mq(angle) * 0.90f;
+        vc.choke_rem = 0;
         if (declick) {
             constexpr uint16_t kDec = 132;
             uint32_t max_half = static_cast<uint32_t>(static_cast<float>(reg_len) / (2.0f * rate));
@@ -125,22 +132,43 @@ struct OfflineMixer {
         for (int v = 0; v < kMaxVoices; ++v) {
             OfflineVoice& vc = voices[v];
             if (!vc.active) continue;
-            uint32_t i0 = vc.pos_int;
-            uint32_t i1 = (i0 + 1u < vc.end_frame) ? (i0 + 1u) : i0;
-            float s0 = static_cast<float>(pool[vc.offset + i0]);
-            float s1 = static_cast<float>(pool[vc.offset + i1]);
-            float s = (s0 + (s1 - s0) * vc.pos_frac) * (1.0f / 32768.0f);
+            uint32_t i1 = vc.pos_int;
+            float s;
+            if (vc.playback_rate == 1.0f && vc.pos_frac == 0.0f) {
+                s = static_cast<float>(pool[vc.offset + i1]) * (1.0f / 32768.0f);
+            } else {
+                uint32_t i0 = (i1 > vc.start_frame) ? (i1 - 1u) : i1;
+                uint32_t i2 = (i1 + 1u < vc.end_frame) ? (i1 + 1u) : i1;
+                uint32_t i3 = (i2 + 1u < vc.end_frame) ? (i2 + 1u) : i2;
+                float y0 = static_cast<float>(pool[vc.offset + i0]);
+                float y1 = static_cast<float>(pool[vc.offset + i1]);
+                float y2 = static_cast<float>(pool[vc.offset + i2]);
+                float y3 = static_cast<float>(pool[vc.offset + i3]);
+                float t = vc.pos_frac;
+                float c0 = y1;
+                float c1 = 0.5f * (y2 - y0);
+                float c2 = y0 - 2.5f * y1 + 2.0f * y2 - 0.5f * y3;
+                float c3 = 0.5f * (y3 - y0) + 1.5f * (y1 - y2);
+                s = (((c3 * t + c2) * t + c1) * t + c0) * (1.0f / 32768.0f);
+            }
             if (vc.atk_frames > 0 && vc.frames_played < vc.atk_frames) {
                 s *= static_cast<float>(vc.frames_played) * vc.inv_atk_frames;
             }
             if (vc.rel_src_frames > 0.0f) {
-                float rem = static_cast<float>(vc.end_frame - i0) - vc.pos_frac;
+                float rem = static_cast<float>(vc.end_frame - i1) - vc.pos_frac;
                 if (rem < vc.rel_src_frames) {
                     s *= clampf(rem * vc.inv_rel_src_frames, 0.0f, 1.0f);
                 }
             }
+            if (vc.choke_rem > 0) {
+                s *= static_cast<float>(vc.choke_rem) * (1.0f / 132.0f);
+                if (--vc.choke_rem == 0) {
+                    vc.active = false;
+                }
+            }
             ml += s * vc.gain_l;
             mr += s * vc.gain_r;
+            if (!vc.active) continue;
             vc.frames_played++;
             float nf = vc.pos_frac + vc.playback_rate;
             uint32_t adv = static_cast<uint32_t>(nf);
@@ -148,8 +176,8 @@ struct OfflineMixer {
             vc.pos_frac = nf - static_cast<float>(adv);
             if (vc.pos_int >= vc.end_frame) vc.active = false;
         }
-        out_l = tanhf_mq(ml * 0.90f);
-        out_r = tanhf_mq(mr * 0.90f);
+        out_l = offline_soft_limit(ml);
+        out_r = offline_soft_limit(mr);
     }
 };
 
@@ -229,8 +257,8 @@ size_t export_slice_or_pad_wav(const Engine& engine, int idx, bool is_chop_slice
         if (idx < 0 || idx >= cl.slice_count) return 0;
         const SampleSlot& ss = audio.slot_info(cl.source_slot);
         if (!ss.loaded || ss.length == 0) return 0;
-        uint32_t sf = static_cast<uint32_t>(clampf(cl.marker_ms[idx], 0.0f, 6000.0f) * 0.001f * kSampleRate);
-        uint32_t ef = static_cast<uint32_t>(clampf(cl.end_ms[idx], 0.0f, 6000.0f) * 0.001f * kSampleRate);
+        uint32_t sf = static_cast<uint32_t>(clampf(cl.marker_ms[idx], 0.0f, 60000.0f) * 0.001f * kSampleRate);
+        uint32_t ef = static_cast<uint32_t>(clampf(cl.end_ms[idx], 0.0f, 60000.0f) * 0.001f * kSampleRate);
         sf = audio.find_zero_crossing(cl.source_slot, sf, 66);
         if (ef == 0 || ef > ss.length) ef = ss.length;
         if (sf >= ef) return 0;
@@ -279,6 +307,8 @@ size_t export_project_wav(const Engine& engine, int channels, uint8_t* out, size
     int last_seq_step = -1;
     uint16_t next_note = 0;
     uint16_t next_bg = 0;
+    int last_bg_cycle = 0;
+    int studio_bass = engine.studio_bass_slot();
 
     for (uint32_t f = 0; f < total_frames; ++f) {
         double cur_beat = static_cast<double>(f) * beats_per_frame;
@@ -287,7 +317,7 @@ size_t export_project_wav(const Engine& engine, int channels, uint8_t* out, size
             if (l.mode == LessonMode::LayerBuilder) {
                 const LayerSeqState& seq = engine.seq();
                 int sc = (seq.step_count >= kSeqSteps && seq.step_count <= kSeqMaxSteps) ? seq.step_count : kSeqSteps;
-                // Honor authentic MPC Swing + real recorded per-step velocity in WAV export!
+                // Honor authentic MPC Swing + real recorded per-step velocity + 16-LVL bass in WAV export!
                 double swing_frac = static_cast<double>(clampf(seq.swing_pct, 50.0f, 72.0f)) * 0.01;
                 double eighth_pos = cur_beat * 2.0;
                 int eighth_idx = static_cast<int>(eighth_pos);
@@ -309,6 +339,14 @@ size_t export_project_wav(const Engine& engine, int channels, uint8_t* out, size
                             }
                         }
                     }
+                    if (!seq.layer_muted[3] && seq.bass_semi[step] >= 0) {
+                        uint8_t bv = (seq.bass_vel[step] >= 12) ? seq.bass_vel[step] : 104;
+                        float vn = clampf(static_cast<float>(bv) / 127.0f, 0.04f, 1.0f);
+                        float vcurve = 0.05f + 0.95f * vn * (0.35f + 0.65f * vn);
+                        float rate = semitones_to_rate(static_cast<float>(seq.bass_semi[step]));
+                        mixer.trigger(audio, studio_bass, cart.pads[studio_bass].gain * vcurve * 0.94f,
+                                      0.0f, 3, rate, 0, 0, true);
+                    }
                 }
             } else if (l.mode == LessonMode::ChopLab) {
                 const ChopLabState& cl = engine.chop_lab();
@@ -316,8 +354,8 @@ size_t export_project_wav(const Engine& engine, int channels, uint8_t* out, size
                     const NoteEvent& ne = l.notes[next_note++];
                     int si = ne.pad;
                     if (si >= 0 && si < cl.slice_count) {
-                        uint32_t sf = static_cast<uint32_t>(clampf(cl.marker_ms[si], 0.0f, 6000.0f) * 0.001f * kSampleRate);
-                        uint32_t ef = static_cast<uint32_t>(clampf(cl.end_ms[si], 0.0f, 6000.0f) * 0.001f * kSampleRate);
+                        uint32_t sf = static_cast<uint32_t>(clampf(cl.marker_ms[si], 0.0f, 60000.0f) * 0.001f * kSampleRate);
+                        uint32_t ef = static_cast<uint32_t>(clampf(cl.end_ms[si], 0.0f, 60000.0f) * 0.001f * kSampleRate);
                         sf = audio.find_zero_crossing(cl.source_slot, sf, 66);
                         float g = (static_cast<float>(ne.velocity) / 127.0f) * 0.95f;
                         mixer.trigger(audio, cl.source_slot, g, 0.0f, 4, 1.0f, sf, ef, true);
@@ -342,8 +380,17 @@ size_t export_project_wav(const Engine& engine, int channels, uint8_t* out, size
                 }
             }
 
-            // Trigger backing track
-            while (next_bg < l.backing_count && static_cast<double>(l.backing[next_bg].beat) <= cur_beat) {
+            // Trigger backing track (wraps every 8 beats for 4-bar expanded Studio Lab exports!)
+            double bg_beat = cur_beat;
+            if (l.mode == LessonMode::LayerBuilder) {
+                int bg_cycle = static_cast<int>(cur_beat / 8.0);
+                if (bg_cycle != last_bg_cycle) {
+                    last_bg_cycle = bg_cycle;
+                    next_bg = 0;
+                }
+                bg_beat = cur_beat - static_cast<double>(bg_cycle) * 8.0;
+            }
+            while (next_bg < l.backing_count && static_cast<double>(l.backing[next_bg].beat) <= bg_beat) {
                 const NoteEvent& bg = l.backing[next_bg++];
                 int slot = clampi(bg.pad, 0, kTotalSampleSlots - 1);
                 const PadDef& pd = cart.pads[slot];

@@ -100,6 +100,7 @@ public:
     bool is_paused() const { return paused_; }
 
     int physical_to_kit_slot(int physical_pad) const;
+    int studio_bass_slot() const;
     const char* physical_pad_label(int physical_pad) const;
     const char* physical_pad_finger(int physical_pad) const;
     int physical_pad_finger_idx(int physical_pad) const;

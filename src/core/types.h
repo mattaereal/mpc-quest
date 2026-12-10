@@ -461,6 +461,8 @@ struct LayerSeqState {
     int edit_cursor;      // -1 = off, 0..step_count-1 = Data Wheel selected step
     uint16_t steps[kSeqLayers][kSeqMaxSteps];
     uint8_t step_vel[kSeqLayers][kSeqMaxSteps];
+    int8_t bass_semi[kSeqMaxSteps];   // -127 = none, 0..36 = 16-Levels pitched bass note recorded on step!
+    uint8_t bass_vel[kSeqMaxSteps];
     uint16_t target_mask[kSeqLayers][kSeqMaxSteps];
     uint16_t layer_hits[kSeqLayers];
     bool layer_muted[kSeqLayers];

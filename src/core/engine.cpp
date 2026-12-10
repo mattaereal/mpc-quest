@@ -113,8 +113,8 @@ void Engine::init() {
     power_confirm_ = false;
     builder_strict_ = true;
     save_.builder_strict = 1;
-    knob_blind_ = false;
-    save_.knob_blind = 0;
+    knob_blind_ = true;
+    save_.knob_blind = 1;
     save_.theme = 0;
     save_.font = 0;
     paused_ = false;
@@ -205,8 +205,7 @@ void Engine::set_screen(Screen next) {
             } else if (l.mode == LessonMode::KnobLab) {
                 mem_zero(&klab_, sizeof(klab_));
                 klab_.explore_mode = true; // Default to calm FX Sandbox first!
-                klab_.blind_mode = true;   // Anti-brute-force Blind Ear default when launching Challenge from Sandbox!
-                knob_blind_ = true;
+                klab_.blind_mode = knob_blind_; // Respect user's saved Blind Ear preference!
             }
         }
         screen_ = next;
@@ -218,6 +217,20 @@ void Engine::set_screen(Screen next) {
 int Engine::physical_to_kit_slot(int physical_pad) const {
     if (physical_pad < 0 || physical_pad >= kNumPads) return 0;
     return (layout_ == PadLayout::Mirrored) ? kMirroredPhysicalToKit[physical_pad] : physical_pad;
+}
+
+int Engine::studio_bass_slot() const {
+    for (int s = 16; s < kTotalSampleSlots; ++s) {
+        if (cart_.pads[s].choke_group == 3 && audio_.is_pad_loaded(s) && !audio_.is_loop_slot(s)) {
+            return s;
+        }
+    }
+    for (int s = 16; s < kTotalSampleSlots; ++s) {
+        if (audio_.is_pad_loaded(s) && !audio_.is_loop_slot(s)) {
+            return s;
+        }
+    }
+    return 12;
 }
 
 const char* Engine::physical_pad_label(int physical_pad) const {
@@ -508,9 +521,12 @@ void Engine::commit_prepared_cartridge() {
         backing_vol_ = saved_backing_vol_;
         filter_cutoff_ = saved_filter_cutoff_;
         mix_saved_ = false;
-        audio_.reset_fx();
-        audio_.set_filter(filter_cutoff_, 0.18f);
     }
+    audio_.reset_fx();
+    audio_.set_filter(filter_cutoff_, 0.18f);
+    active_pad_fx_ = PadFxMode::None;
+    note_repeat_held_ = false;
+    held_pad_mask_ = 0;
     cart_ = staging_cart_;
     audio_.reset_samples();
     selected_lesson_ = 0;
@@ -1219,6 +1235,17 @@ void Engine::builder_redo() {
 }
 
 void Engine::builder_clear_layer(uint8_t ly) {
+    if (seq_.bass_16lvl) {
+        for (int s = 0; s < kSeqMaxSteps; ++s) {
+            seq_.bass_semi[s] = -127;
+            seq_.bass_vel[s] = 0;
+        }
+        update_studio_mentor();
+        str_copy(seq_.feedback_msg, sizeof(seq_.feedback_msg), "BASS LINE CLEARED");
+        seq_.feedback_timer = 0.8f;
+        audio_.trigger_click(false, 0.38f);
+        return;
+    }
     if (ly >= kSeqLayers) return;
     for (int s = 0; s < kSeqMaxSteps; ++s) {
         seq_.steps[ly][s] = 0;
@@ -1247,6 +1274,10 @@ void Engine::double_studio_sequence() {
             seq_.target_mask[ly][s + kSeqSteps] = seq_.target_mask[ly][s];
         }
         seq_.layer_hits[ly] = static_cast<uint16_t>(seq_.layer_hits[ly] * 2);
+    }
+    for (int s = 0; s < kSeqSteps; ++s) {
+        seq_.bass_semi[s + kSeqSteps] = seq_.bass_semi[s];
+        seq_.bass_vel[s + kSeqSteps] = seq_.bass_vel[s];
     }
     seq_.step_count = kSeqMaxSteps;
     update_studio_mentor();
@@ -1283,6 +1314,9 @@ void Engine::update_studio_mentor() {
                 hat_or_chord++;
             }
         }
+    }
+    for (int s = 0; s < sc; ++s) {
+        if (seq_.bass_semi[s] >= 0) hat_or_chord++;
     }
     uint8_t mask = 0;
     if (has_backbeat) mask |= 0x01u;
@@ -1327,8 +1361,9 @@ void Engine::trigger_kit_slot(int slot, uint8_t velocity, float extra_gain) {
     if (slot < 0 || slot >= kTotalSampleSlots) return;
     const PadDef& p = cart_.pads[slot];
     float vel = clampf(static_cast<float>(velocity) / 127.0f, 0.04f, 1.0f);
-    // Backing loops (slots 20..23) scale smoothly with practice tempo so 60%/80% never drift!
-    float rate = (slot >= 20 && screen_ == Screen::Playing) ? speed_scale() : 1.0f;
+    // Backing loops (> 2s) scale smoothly with practice tempo so 60%/80% never drift,
+    // while chord/lead one-shots on slots 20..23 stay strictly in pitch!
+    float rate = (audio_.is_loop_slot(slot) && screen_ == Screen::Playing) ? speed_scale() : 1.0f;
     if (rate != 1.0f) {
         audio_.trigger_pad_ex(slot, vel, p.gain * extra_gain, p.pan, p.choke_group, rate, 0, 0, false);
     } else {
@@ -1656,6 +1691,10 @@ void Engine::start_lesson(int idx, bool watch_only) {
     stage_base_max_combo_ = 0;
 
     mem_zero(&seq_, sizeof(seq_));
+    for (int s = 0; s < kSeqMaxSteps; ++s) {
+        seq_.bass_semi[s] = -127;
+        seq_.bass_vel[s] = 0;
+    }
     seq_.phase = BuilderPhase::Recording;
     seq_.strict_mode = builder_strict_;
     seq_.step_count = kSeqSteps;
@@ -1788,9 +1827,12 @@ void Engine::leave_playing_to_map() {
         backing_vol_ = saved_backing_vol_;
         filter_cutoff_ = saved_filter_cutoff_;
         mix_saved_ = false;
-        audio_.reset_fx();
-        audio_.set_filter(filter_cutoff_, 0.18f);
     }
+    audio_.reset_fx();
+    audio_.set_filter(filter_cutoff_, 0.18f);
+    active_pad_fx_ = PadFxMode::None;
+    note_repeat_held_ = false;
+    held_pad_mask_ = 0;
     if (cart_.lessons[selected_lesson_].mode == LessonMode::ShortcutDojo) {
         audio_.set_filter(filter_cutoff_, 0.18f);
         audio_.set_slicer(4.0f, 0.0f);
@@ -1815,9 +1857,12 @@ void Engine::finish_lesson() {
         backing_vol_ = saved_backing_vol_;
         filter_cutoff_ = saved_filter_cutoff_;
         mix_saved_ = false;
-        audio_.reset_fx();
-        audio_.set_filter(filter_cutoff_, 0.18f);
     }
+    audio_.reset_fx();
+    audio_.set_filter(filter_cutoff_, 0.18f);
+    active_pad_fx_ = PadFxMode::None;
+    note_repeat_held_ = false;
+    held_pad_mask_ = 0;
     if (cart_.lessons[selected_lesson_].mode == LessonMode::ShortcutDojo) {
         audio_.set_filter(filter_cutoff_, 0.18f);
         audio_.set_slicer(4.0f, 0.0f);
@@ -1846,9 +1891,10 @@ void Engine::finish_lesson() {
 
     if (l.mode == LessonMode::LayerBuilder) {
         uint16_t built = 0, total_rec = 0, extra = 0;
+        int sc = (seq_.step_count >= kSeqSteps && seq_.step_count <= kSeqMaxSteps) ? seq_.step_count : kSeqSteps;
         for (int ly = 0; ly < kSeqLayers; ++ly) {
             bool has_targets = false;
-            for (int s = 0; s < kSeqSteps; ++s) {
+            for (int s = 0; s < sc; ++s) {
                 if (seq_.target_mask[ly][s] != 0) { has_targets = true; break; }
             }
             if (seq_.strict_mode && has_targets) {
@@ -1858,10 +1904,13 @@ void Engine::finish_lesson() {
             }
             total_rec += seq_.layer_hits[ly];
             if (seq_.strict_mode) {
-                for (int s = 0; s < kSeqSteps; ++s) {
+                for (int s = 0; s < sc; ++s) {
                     if (seq_.steps[ly][s] != 0 && seq_.target_mask[ly][s] == 0) extra++;
                 }
             }
+        }
+        for (int s = 0; s < sc; ++s) {
+            if (seq_.bass_semi[s] >= 0) total_rec++;
         }
         stats_.total_notes = 4;
         stats_.perfect_count = built;
@@ -2107,17 +2156,53 @@ void Engine::handle_pad_hit_layer_builder(int physical_pad, uint8_t velocity) {
         return;
     }
 
-    // 2. Live 16-Levels In-Key Bass/Melody Keyboard right inside Studio!
+    // 2. Live 16-Levels In-Key Bass/Melody Keyboard right inside Studio (auditions AND records!)
     if (seq_.bass_16lvl) {
         static const int8_t kMinPent[16] = {
             0, 3, 5, 7, 10, 12, 15, 17, 19, 22, 24, 27, 29, 31, 34, 36
         };
-        int base_slot = audio_.is_pad_loaded(16) ? 16 : 12;
-        float rate = semitones_to_rate(static_cast<float>(kMinPent[clampi(physical_pad, 0, 15)]));
+        int8_t semi = kMinPent[clampi(physical_pad, 0, 15)];
+        int sc = (seq_.step_count >= kSeqSteps && seq_.step_count <= kSeqMaxSteps) ? seq_.step_count : kSeqSteps;
+        if (erase_held_) {
+            erase_used_ = true;
+            bool erased_any = false;
+            for (int s = 0; s < sc; ++s) {
+                if (seq_.bass_semi[s] == semi) {
+                    seq_.bass_semi[s] = -127;
+                    seq_.bass_vel[s] = 0;
+                    erased_any = true;
+                }
+            }
+            update_studio_mentor();
+            str_copy(seq_.feedback_msg, sizeof(seq_.feedback_msg),
+                     erased_any ? "BASS NOTE ERASED" : "NO MATCHING BASS");
+            seq_.feedback_timer = 0.7f;
+            audio_.trigger_click(false, 0.32f);
+            return;
+        }
+        int base_slot = studio_bass_slot();
+        float rate = semitones_to_rate(static_cast<float>(semi));
         float vel = clampf(static_cast<float>(velocity) / 127.0f, 0.04f, 1.0f);
         audio_.trigger_pad_ex(base_slot, vel, cart_.pads[base_slot].gain, 0.0f, 3, rate, 0, 0, true);
         pad_flash_[physical_pad] = 1.0f;
         pad_flash_grade_[physical_pad] = HitGrade::None;
+        if (seq_.phase == BuilderPhase::Recording && song_beat_ >= -0.06f) {
+            float loop_beats = static_cast<float>(sc) * 0.25f;
+            int step = 0;
+            if (song_beat_ >= 0.0f) {
+                float loop_beat = song_beat_;
+                while (loop_beat >= loop_beats) loop_beat -= loop_beats;
+                step = static_cast<int>(floorf_mq(loop_beat * 4.0f + 0.5f)) % sc;
+            }
+            bool was_empty = (seq_.bass_semi[step] < 0);
+            seq_.bass_semi[step] = semi;
+            seq_.bass_vel[step] = velocity;
+            if (was_empty) {
+                save_.total_hits++;
+                stats_.score += 50;
+            }
+            update_studio_mentor();
+        }
         return;
     }
 
@@ -2234,29 +2319,29 @@ void Engine::handle_pad_hit_layer_builder(int physical_pad, uint8_t velocity) {
 void Engine::trigger_dojo_payoff(uint8_t payoff_fx) {
     switch (payoff_fx) {
         case 0: // punch / Full Level
-            trigger_kit_slot(0, 127, 1.25f);
-            trigger_kit_slot(1, 127, 1.15f);
+            trigger_kit_slot(0, 127, 1.00f);
+            trigger_kit_slot(1, 127, 0.96f);
             break;
         case 1: // trim
-            trigger_kit_slot(9, 127, 1.10f);
-            trigger_kit_slot(0, 120, 1.10f);
+            trigger_kit_slot(9, 127, 1.00f);
+            trigger_kit_slot(0, 120, 0.96f);
             break;
         case 2: // erase / choke
-            trigger_kit_slot(2, 120, 1.05f);
+            trigger_kit_slot(2, 120, 1.00f);
             audio_.trigger_click(true, 0.45f);
             break;
         case 3: // roll / Note Repeat
             audio_.set_slicer(16.0f, 0.65f);
-            trigger_kit_slot(2, 122, 1.05f);
+            trigger_kit_slot(2, 122, 1.00f);
             trigger_kit_slot(1, 115, 0.90f);
             break;
         case 4: // chop
-            trigger_kit_slot(12, 122, 1.10f);
+            trigger_kit_slot(12, 122, 1.00f);
             trigger_kit_slot(14, 112, 0.95f);
             break;
         case 5: // bass / 16 Levels
-            trigger_kit_slot(16, 127, 1.20f);
-            trigger_kit_slot(4, 120, 1.00f);
+            trigger_kit_slot(studio_bass_slot(), 127, 1.00f);
+            trigger_kit_slot(4, 120, 0.92f);
             break;
         case 6: // mute
             trigger_kit_slot(11, 115, 1.00f);
@@ -2264,7 +2349,7 @@ void Engine::trigger_dojo_payoff(uint8_t payoff_fx) {
             break;
         case 7: // filter
             audio_.set_filter(0.32f, 0.72f);
-            trigger_kit_slot(12, 122, 1.10f);
+            trigger_kit_slot(12, 122, 1.00f);
             break;
         case 8: // sample select
             trigger_kit_slot(5, 118, 1.00f);
@@ -2275,8 +2360,8 @@ void Engine::trigger_dojo_payoff(uint8_t payoff_fx) {
             audio_.trigger_click(true, 0.40f);
             break;
         case 10: // quantize / time correct
-            trigger_kit_slot(0, 122, 1.05f);
-            trigger_kit_slot(1, 120, 1.00f);
+            trigger_kit_slot(0, 122, 1.00f);
+            trigger_kit_slot(1, 120, 0.96f);
             break;
         case 11: // double sequence
             trigger_kit_slot(12, 114, 1.00f);
@@ -2284,8 +2369,8 @@ void Engine::trigger_dojo_payoff(uint8_t payoff_fx) {
             break;
         case 12: // resample / flatten
             audio_.set_filter(0.45f, 0.45f);
-            trigger_kit_slot(0, 124, 1.10f);
-            trigger_kit_slot(12, 120, 1.05f);
+            trigger_kit_slot(0, 124, 1.00f);
+            trigger_kit_slot(12, 120, 0.96f);
             break;
         default:
             audio_.trigger_click(true, 0.45f);
@@ -2344,7 +2429,8 @@ void Engine::handle_dojo_input(Button btn, int physical_pad) {
             // 16 Levels live pitch rainbow: every pad P1..P16 plays pitched bass!
             int semi = physical_pad - 5; // -5..+10 semitones
             float rate = semitones_to_rate(semi);
-            audio_.trigger_pad_ex(16, 0.95f, 1.05f, 0.0f, 3, rate, 0, 0, true);
+            int bslot = studio_bass_slot();
+            audio_.trigger_pad_ex(bslot, 0.95f, cart_.pads[bslot].gain, 0.0f, 3, rate, 0, 0, true);
             pad_flash_[physical_pad] = 1.0f;
             pad_flash_grade_[physical_pad] = HitGrade::Perfect;
             return;
@@ -2555,6 +2641,9 @@ void Engine::on_pad(int pad, uint8_t velocity, bool pressed) {
     if (velocity == 0) velocity = 100;
     held_pad_mask_ |= static_cast<uint16_t>(1u << pad);
     pad_pressure_[pad] = velocity;
+    if (note_repeat_held_) {
+        nr_accum_beats_ = 0.0f;
+    }
 
     if (screen_ == Screen::Boot) {
         skip_boot();
@@ -2563,8 +2652,15 @@ void Engine::on_pad(int pad, uint8_t velocity, bool pressed) {
 
     // SHIFT + Pad 3 (DOUBLE SEQ) inside Studio Lab expands 2 bars -> 4 bars!
     if (shift_held_ && pad == 2 && screen_ == Screen::Playing &&
+        !paused_ &&
         cart_.lessons[selected_lesson_].mode == LessonMode::LayerBuilder) {
-        double_studio_sequence();
+        if (seq_.phase == BuilderPhase::Recording && !seq_.pad_fx_view && !seq_.bass_16lvl) {
+            double_studio_sequence();
+        } else {
+            str_copy(seq_.feedback_msg, sizeof(seq_.feedback_msg), "EXIT FX/16-LVL TO DOUBLE!");
+            seq_.feedback_timer = 1.0f;
+            audio_.trigger_click(false, 0.25f);
+        }
         update_leds();
         return;
     }
@@ -2852,6 +2948,12 @@ void Engine::on_button(Button btn, bool pressed) {
         }
 
         // Drill mode
+        if (btn == Button::Play && !(dojo_.stage == 0 && dojo_.effect_live)) {
+            paused_ = !paused_;
+            audio_.trigger_click(!paused_, 0.30f);
+            update_leds();
+            return;
+        }
         if (btn == Button::B2) {
             if ((!dojo_.payoff_active || dojo_.stage == 0) && dojo_.step_idx < l.sub_count &&
                 static_cast<uint32_t>(l.sub_offset) + dojo_.step_idx < cart_.dojo_pool_count) {
@@ -4311,7 +4413,9 @@ void Engine::update_playing_layer_builder(float dt) {
     }
 
     // Real Held NOTE REPEAT with live Poly-Aftertouch velocity swells!
-    if (note_repeat_held_ && held_pad_mask_ != 0 && !seq_.pad_fx_view && !seq_.bass_16lvl) {
+    if (note_repeat_held_ && held_pad_mask_ != 0 &&
+        seq_.phase == BuilderPhase::Recording && !erase_held_ &&
+        !seq_.pad_fx_view && !seq_.bass_16lvl) {
         static const float kNrBeats[4] = {0.5f, 0.25f, 0.166667f, 0.125f};
         float div_b = kNrBeats[clampi(static_cast<int>(nr_div_), 0, 3)];
         nr_accum_beats_ += dt * beats_per_sec;
@@ -4337,20 +4441,31 @@ void Engine::update_playing_layer_builder(float dt) {
 
         if (cur_step != seq_.last_step) {
             seq_.last_step = cur_step;
-            // Live erase while holding ERASE as playhead sweeps across active layer
+            // Live erase while holding ERASE as playhead sweeps across active layer (or 16-LVL bass!)
             if (erase_held_ && seq_.phase == BuilderPhase::Recording) {
-                uint8_t aly = seq_.active_layer;
-                uint16_t m = seq_.steps[aly][cur_step];
-                if (m != 0) {
-                    for (int slot = 0; slot < kNumPads; ++slot) {
-                        if ((m & (1u << slot)) && seq_.layer_hits[aly] > 0) seq_.layer_hits[aly]--;
+                if (seq_.bass_16lvl) {
+                    if (seq_.bass_semi[cur_step] >= 0) {
+                        seq_.bass_semi[cur_step] = -127;
+                        seq_.bass_vel[cur_step] = 0;
+                        erase_used_ = true;
+                        update_studio_mentor();
+                        str_copy(seq_.feedback_msg, sizeof(seq_.feedback_msg), "ERASING BASS...");
+                        seq_.feedback_timer = 0.4f;
                     }
-                    seq_.steps[aly][cur_step] = 0;
-                    seq_.step_vel[aly][cur_step] = 0;
-                    erase_used_ = true;
-                    update_studio_mentor();
-                    str_copy(seq_.feedback_msg, sizeof(seq_.feedback_msg), "ERASING...");
-                    seq_.feedback_timer = 0.4f;
+                } else {
+                    uint8_t aly = seq_.active_layer;
+                    uint16_t m = seq_.steps[aly][cur_step];
+                    if (m != 0) {
+                        for (int slot = 0; slot < kNumPads; ++slot) {
+                            if ((m & (1u << slot)) && seq_.layer_hits[aly] > 0) seq_.layer_hits[aly]--;
+                        }
+                        seq_.steps[aly][cur_step] = 0;
+                        seq_.step_vel[aly][cur_step] = 0;
+                        erase_used_ = true;
+                        update_studio_mentor();
+                        str_copy(seq_.feedback_msg, sizeof(seq_.feedback_msg), "ERASING...");
+                        seq_.feedback_timer = 0.4f;
+                    }
                 }
             }
             for (int ly = 0; ly < kSeqLayers; ++ly) {
@@ -4363,6 +4478,14 @@ void Engine::update_playing_layer_builder(float dt) {
                         trigger_kit_slot(slot, vel, 0.96f);
                     }
                 }
+            }
+            // Play recorded 16-Levels pitched bass line in sync with Swing & layer 4 mute!
+            if (!seq_.layer_muted[3] && seq_.bass_semi[cur_step] >= 0) {
+                int bslot = studio_bass_slot();
+                float rate = semitones_to_rate(static_cast<float>(seq_.bass_semi[cur_step]));
+                uint8_t bvel_u8 = (seq_.bass_vel[cur_step] >= 12) ? seq_.bass_vel[cur_step] : 104;
+                float bvel = clampf(static_cast<float>(bvel_u8) / 127.0f, 0.04f, 1.0f);
+                audio_.trigger_pad_ex(bslot, bvel, cart_.pads[bslot].gain * 0.94f, 0.0f, 3, rate, 0, 0, true);
             }
         }
     }
@@ -4528,10 +4651,14 @@ void Engine::update_playing_knob_lab(float dt) {
             // Warm sustained chords every 4 beats (Dm9 on Beat 1, Cmaj9 on Beat 5) so FX changes stand out!
             if ((prev_beat < 0.0f && song_beat_ >= 0.0f)) {
                 trigger_kit_slot(12, 108, 0.92f);
-                trigger_kit_slot(16, 94, 0.78f);
+                trigger_kit_slot(studio_bass_slot(), 94, 0.78f);
             } else if (prev_beat < 4.0f && song_beat_ >= 4.0f) {
                 trigger_kit_slot(14, 106, 0.92f);
-                trigger_kit_slot(18, 92, 0.78f);
+                int b2 = studio_bass_slot();
+                if (b2 + 2 < kTotalSampleSlots && cart_.pads[b2 + 2].choke_group == 3 && !audio_.is_loop_slot(b2 + 2)) {
+                    b2 += 2;
+                }
+                trigger_kit_slot(b2, 92, 0.78f);
             }
         }
         return;

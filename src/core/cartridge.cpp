@@ -1304,6 +1304,7 @@ Rank str_to_rank(const char* s) {
 bool parse_save_json(const char* json, size_t len, SaveData& out) {
     mem_zero(&out, sizeof(out));
     out.builder_strict = 1; // Keep Strict ON by default for {} or legacy saves
+    out.knob_blind = 1;     // Keep Blind Ear ON by default for {} or legacy saves
     if (!json || len == 0) return false;
     JsonReader r(json, len);
     if (!r.consume('{')) return false;

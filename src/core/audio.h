@@ -149,6 +149,10 @@ public:
     bool is_pad_loaded(int slot) const {
         return (slot >= 0 && slot < kTotalSampleSlots) ? slots_[slot].loaded : false;
     }
+    bool is_loop_slot(int slot) const {
+        return (slot >= 0 && slot < kTotalSampleSlots && slots_[slot].loaded &&
+                slots_[slot].length > static_cast<uint32_t>(kSampleRate * 2));
+    }
     const SampleSlot& slot_info(int slot) const {
         static const SampleSlot kEmpty{0, 0, false};
         return (slot >= 0 && slot < kTotalSampleSlots) ? slots_[slot] : kEmpty;
@@ -229,6 +233,7 @@ private:
     float slicer_env_;
 
     // Kick-triggered sidechain envelope + Master Drum Bus Glue Compressor + SP-1200 Lo-Fi
+    float sc_target_;
     float sc_env_;
     float comp_env_;
     float lofi_hold_l_, lofi_hold_r_;
@@ -247,6 +252,8 @@ private:
     float dly_buf_r_[kDelayCap];
     uint32_t dly_wr_;
     float dly_lp_l_, dly_lp_r_;
+    float sm_dly_samples_;
+    uint32_t dly_tail_rem_;
 
     // Live Pad FX Ring Buffer (Beat Repeat Stutter + Vinyl Tape Stop!)
     float fx_ring_l_[kFxRingCap];
@@ -259,6 +266,7 @@ private:
     float tape_read_;
     float tape_speed_;
     float fx_wet_env_;
+    float last_fx_l_, last_fx_r_;
 };
 
 } // namespace mq

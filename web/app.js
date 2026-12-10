@@ -3,7 +3,7 @@
 
 (function () {
   const SAVE_KEY = "mpc_quest_save_v1";
-  const WASM_URL = "mpc_quest.wasm?v=0.7.1";
+  const WASM_URL = "mpc_quest.wasm?v=0.7.2";
   const INDEX_URLS = [
     { indexUrl: "../cartridges/index.json", baseUrl: "../cartridges/" },
     { indexUrl: "cartridges/index.json", baseUrl: "cartridges/" },
@@ -77,6 +77,7 @@
   const padEls = new Array(16);
   const btnEls = new Array(NUM_BUTTONS);
   const heldKeyCodes = new Map(); // code -> { kind: "pad" | "btn", id: number }
+  const activePointerReleases = new Set();
 
   let shiftLatched = false;
   let poweredOff = false;
@@ -92,9 +93,9 @@
   let toastTimer = null;
   let lastTime = performance.now();
 
-  // Persistent zero-GC resampling buffers for non-44.1 kHz AudioContexts (e.g. 48 kHz)
-  const resampL = new Float32Array(2048);
-  const resampR = new Float32Array(2048);
+  // Persistent zero-GC resampling buffers for non-44.1 kHz AudioContexts (e.g. 48 kHz / Bluetooth 8 kHz)
+  let resampL = new Float32Array(2048);
+  let resampR = new Float32Array(2048);
   let resampLen = 0;
   let resampPos = 0;
 
@@ -148,6 +149,9 @@
   }
 
   function releaseAllHeldKeys() {
+    if (activePointerReleases.size > 0) {
+      for (const fn of Array.from(activePointerReleases)) fn();
+    }
     if (heldKeyCodes.size === 0) return;
     const pads = new Set();
     const btns = new Set();
@@ -185,11 +189,21 @@
           `<div class="pad-name" id="pad-name-${pad}">${DEFAULT_NAMES[pad]}</div>`;
 
         let isDown = false;
+        const release = () => {
+          if (!isDown) return;
+          isDown = false;
+          activePointerReleases.delete(release);
+          el.classList.remove("pressed");
+          if (wasm && !poweredOff) wasm.mq_pad_event(pad, 0, 0);
+          releaseShiftLatchIfActive();
+        };
         el.addEventListener("pointerdown", (e) => {
           e.preventDefault();
           ensureAudio();
           if (poweredOff || isDown) return;
           isDown = true;
+          activePointerReleases.add(release);
+          try { el.setPointerCapture(e.pointerId); } catch (_) {}
           el.classList.add("pressed");
           // Vertical pad velocity sensitivity: top = soft ghost (~38), bottom = hard accent (126)!
           const rect = el.getBoundingClientRect();
@@ -197,16 +211,9 @@
           const vel = Math.round(38 + relY * 88);
           if (wasm) wasm.mq_pad_event(pad, vel, 1);
         });
-        const release = () => {
-          if (!isDown) return;
-          isDown = false;
-          el.classList.remove("pressed");
-          if (wasm && !poweredOff) wasm.mq_pad_event(pad, 0, 0);
-          releaseShiftLatchIfActive();
-        };
         el.addEventListener("pointerup", release);
         el.addEventListener("pointercancel", release);
-        el.addEventListener("pointerleave", release);
+        el.addEventListener("lostpointercapture", release);
         grid.appendChild(el);
         padEls[pad] = el;
       }
@@ -245,10 +252,19 @@
         return;
       }
 
-      // Resample 44.1 kHz C++ audio to host sample rate (e.g. 48 kHz) via linear interpolation
+      // Resample 44.1 kHz C++ audio to host sample rate (e.g. 48 kHz or low-rate BT HFP) via linear interpolation
       const step = 44100 / sr;
       const srcFrames = Math.min(510, Math.ceil(bufSize * 44100 / sr) + 1);
       const reqLen = Math.floor(resampPos + (bufSize - 1) * step) + 2;
+      if (reqLen > resampL.length) {
+        const nextCap = Math.max(reqLen + 64, resampL.length * 2);
+        const nextL = new Float32Array(nextCap);
+        const nextR = new Float32Array(nextCap);
+        nextL.set(resampL.subarray(0, resampLen));
+        nextR.set(resampR.subarray(0, resampLen));
+        resampL = nextL;
+        resampR = nextR;
+      }
       while (resampLen < reqLen && resampLen < resampL.length) {
         const chunk = Math.min(srcFrames, reqLen - resampLen, resampL.length - resampLen);
         if (chunk <= 0) break;
@@ -921,6 +937,15 @@
       if (id >= 0 && id < NUM_BUTTONS) btnEls[id] = btnEl;
 
       let isDown = false;
+      const release = () => {
+        if (!isDown) return;
+        isDown = false;
+        activePointerReleases.delete(release);
+        btnEl.classList.remove("pressed");
+        if (id === 5) return; // SHIFT stays latched until next pad/button click or second SHIFT click
+        if (wasm && !poweredOff) wasm.mq_button_event(id, 0);
+        releaseShiftLatchIfActive();
+      };
       btnEl.addEventListener("pointerdown", (e) => {
         e.preventDefault();
         ensureAudio();
@@ -933,6 +958,8 @@
         if (id === 5) {
           if (isDown) return;
           isDown = true;
+          activePointerReleases.add(release);
+          try { btnEl.setPointerCapture(e.pointerId); } catch (_) {}
           btnEl.classList.add("pressed");
           setShiftLatched(!shiftLatched);
           return;
@@ -940,21 +967,15 @@
 
         if (isDown) return;
         isDown = true;
+        activePointerReleases.add(release);
+        try { btnEl.setPointerCapture(e.pointerId); } catch (_) {}
         btnEl.classList.add("pressed");
         if (wasm) wasm.mq_button_event(id, 1);
       });
 
-      const release = () => {
-        if (!isDown) return;
-        isDown = false;
-        btnEl.classList.remove("pressed");
-        if (id === 5) return; // SHIFT stays latched until next pad/button click or second SHIFT click
-        if (wasm && !poweredOff) wasm.mq_button_event(id, 0);
-        releaseShiftLatchIfActive();
-      };
       btnEl.addEventListener("pointerup", release);
       btnEl.addEventListener("pointercancel", release);
-      btnEl.addEventListener("pointerleave", release);
+      btnEl.addEventListener("lostpointercapture", release);
     });
 
     document.getElementById("enc-left").addEventListener("click", () => {

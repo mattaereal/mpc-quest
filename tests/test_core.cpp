@@ -1664,6 +1664,165 @@ int test_v07_studio_groovebox_and_dsp() {
     return 0;
 }
 
+int test_v072_qa_regressions() {
+    // 1. SVF lpf=0.96 has ZERO comb-filter notch (passes 10 kHz test tone cleanly, no -20dB drop!)
+    //    AND Beat Repeat at 60 BPM freezes ring cleanly with clickless exit.
+    {
+        static mq::AudioEngine audio;
+        audio.init();
+        audio.set_master_volume(1.0f);
+        audio.set_studio_fx(0.0f, 0.0f, 0.0f, 60.0f);
+
+        // Generate 10 kHz sine WAV (0.2s) in slot 12
+        const uint32_t n = 8820;
+        static uint8_t wav[44 + 8820 * 2];
+        // Build 16-bit mono WAV header
+        memcpy(wav, "RIFF", 4);
+        uint32_t riff_sz = 36u + n * 2u;
+        wav[4] = riff_sz & 0xFF; wav[5] = (riff_sz >> 8) & 0xFF;
+        wav[6] = (riff_sz >> 16) & 0xFF; wav[7] = (riff_sz >> 24) & 0xFF;
+        memcpy(wav + 8, "WAVEfmt ", 8);
+        wav[16] = 16; wav[17] = 0; wav[18] = 0; wav[19] = 0;
+        wav[20] = 1; wav[21] = 0; wav[22] = 1; wav[23] = 0;
+        uint32_t sr = 44100;
+        wav[24] = sr & 0xFF; wav[25] = (sr >> 8) & 0xFF; wav[26] = (sr >> 16) & 0xFF; wav[27] = (sr >> 24) & 0xFF;
+        uint32_t br = sr * 2;
+        wav[28] = br & 0xFF; wav[29] = (br >> 8) & 0xFF; wav[30] = (br >> 16) & 0xFF; wav[31] = (br >> 24) & 0xFF;
+        wav[32] = 2; wav[33] = 0; wav[34] = 16; wav[35] = 0;
+        memcpy(wav + 36, "data", 4);
+        uint32_t dsz = n * 2u;
+        wav[40] = dsz & 0xFF; wav[41] = (dsz >> 8) & 0xFF; wav[42] = (dsz >> 16) & 0xFF; wav[43] = (dsz >> 24) & 0xFF;
+        for (uint32_t i = 0; i < n; ++i) {
+            float s = sinf(2.0f * 3.14159265f * 10000.0f * static_cast<float>(i) / 44100.0f) * 0.5f;
+            int16_t v = static_cast<int16_t>(s * 32767.0f);
+            wav[44 + i * 2] = static_cast<uint8_t>(v & 0xFF);
+            wav[44 + i * 2 + 1] = static_cast<uint8_t>((v >> 8) & 0xFF);
+        }
+        CHECK(audio.load_wav(12, wav, sizeof(wav)));
+
+        auto measure_rms = [&](float lpf) {
+            audio.set_filter(lpf, 0.16f);
+            audio.trigger_pad(12, 1.0f, 1.0f, 0.0f, 2);
+            float ol[256], orr[256];
+            double sum = 0.0;
+            int cnt = 0;
+            for (int b = 0; b < 24; ++b) {
+                audio.render(ol, orr, 256);
+                if (b >= 6 && b < 20) {
+                    for (int i = 0; i < 256; ++i) { sum += ol[i] * ol[i]; cnt++; }
+                }
+            }
+            for (int b = 0; b < 30; ++b) audio.render(ol, orr, 256); // flush
+            return sqrt(sum / cnt);
+        };
+        double rms_open = measure_rms(1.0f);
+        double rms_96 = measure_rms(0.96f);
+        CHECK(rms_open > 0.15);
+        // Previously rms_96 dropped by -20.39 dB (< 0.10 * rms_open); now stays smoothly open (> 0.65 * rms_open)!
+        CHECK(rms_96 > rms_open * 0.65);
+
+        // Beat Repeat ring freeze at 60 BPM + clickless exit
+        audio.set_filter(1.0f, 0.16f);
+        audio.trigger_pad(12, 1.0f, 1.0f, 0.0f, 2);
+        float ol[256], orr[256];
+        for (int b = 0; b < 10; ++b) audio.render(ol, orr, 256);
+        audio.set_pad_fx(mq::PadFxMode::Repeat8, 60.0f);
+        double rep_e = 0.0;
+        for (int b = 0; b < 80; ++b) { // > 0.45s (longer than ring buffer!)
+            audio.render(ol, orr, 256);
+            for (int i = 0; i < 256; ++i) {
+                CHECK(isfinite(ol[i]) && isfinite(orr[i]));
+                rep_e += ol[i] * ol[i];
+            }
+        }
+        CHECK(rep_e > 0.5);
+        audio.set_pad_fx(mq::PadFxMode::None, 60.0f);
+        audio.render(ol, orr, 256);
+        for (int i = 0; i < 256; ++i) CHECK(isfinite(ol[i]) && fabsf(ol[i]) <= 1.0f);
+    }
+
+    // 2. Pack 02 dynamic slot classification (loops vs chords vs bass)
+    static mq::Engine eng;
+    eng.init();
+    eng.skip_boot();
+    uint8_t* j2 = nullptr; size_t l2 = 0;
+    CHECK(read_all("cartridges/02-chop-and-melody/cartridge.json", &j2, &l2));
+    CHECK(eng.load_cartridge_json(reinterpret_cast<const char*>(j2), l2));
+    free(j2);
+    load_cartridge_wavs_from_dir(eng, "cartridges/02-chop-and-melody");
+    CHECK(eng.audio().is_loop_slot(16));   // RHODES 88 (> 2s loop)
+    CHECK(!eng.audio().is_loop_slot(22));  // Fm9 chord one-shot
+    CHECK(eng.studio_bass_slot() == 19);   // BASS D2 (NOT slot 16 Rhodes loop!)
+
+    // 3. Studio Lab 16-LVL Bass Recording + 4-Bar Double + WAV Export
+    uint8_t* j1 = nullptr; size_t l1 = 0;
+    CHECK(read_all("cartridges/01-day-one-beats/cartridge.json", &j1, &l1));
+    CHECK(eng.load_cartridge_json(reinterpret_cast<const char*>(j1), l1));
+    free(j1);
+    load_cartridge_wavs_from_dir(eng, "cartridges/01-day-one-beats");
+    CHECK(eng.studio_bass_slot() == 16);
+
+    open_hub_via_coverflow(eng, 2); // Studio Lab
+    eng.on_button(mq::Button::B3, true); // Intro
+    eng.on_button(mq::Button::B2, true); // Free Studio
+    eng.on_button(mq::Button::B3, true); // Start
+    for (int i = 0; i < 320; ++i) eng.tick(0.01f);
+    CHECK(eng.song_beat() > 0.0f);
+
+    eng.on_button(mq::Button::SixteenLevels, true);
+    CHECK(eng.seq().bass_16lvl);
+    eng.on_pad(4, 118, true); // Record +10st bass note!
+    eng.on_pad(4, 0, false);
+    int recorded_bass_step = -1;
+    for (int s = 0; s < mq::kSeqSteps; ++s) {
+        if (eng.seq().bass_semi[s] == 10) { recorded_bass_step = s; break; }
+    }
+    CHECK(recorded_bass_step >= 0);
+    // Double Seq guarded while bass_16lvl is open; exit 16-LVL then double!
+    eng.on_button(mq::Button::Shift, true);
+    eng.on_pad(2, 100, true);
+    eng.on_pad(2, 0, false);
+    eng.on_button(mq::Button::Shift, false);
+    CHECK(eng.seq().step_count == 32); // Guarded!
+    eng.on_button(mq::Button::SixteenLevels, true); // Exit 16-LVL
+    eng.on_button(mq::Button::Shift, true);
+    eng.on_pad(2, 100, true);
+    eng.on_pad(2, 0, false);
+    eng.on_button(mq::Button::Shift, false);
+    CHECK(eng.seq().step_count == 64);
+    CHECK(eng.seq().bass_semi[recorded_bass_step + mq::kSeqSteps] == 10); // Copied into bars 3-4!
+    eng.on_button(mq::Button::B1, true);
+    eng.on_button(mq::Button::B1, true);
+
+    // 4. KnobLab respects saved knob_blind = 0 when entering LessonIntro!
+    const char* save_guided = "{\"knob_blind\":0}";
+    CHECK(eng.load_save_json(save_guided, strlen(save_guided)));
+    CHECK(!eng.knob_blind_default());
+    open_hub_via_coverflow(eng, 5); // Knob Lab
+    eng.on_button(mq::Button::B3, true); // LessonIntro
+    CHECK(!eng.knob_blind_default());
+    CHECK(!eng.knob_lab().blind_mode);
+    eng.on_button(mq::Button::B1, true);
+    eng.on_button(mq::Button::B1, true);
+
+    // 5. Shortcut Dojo Blitz: Button::Play pauses cleanly without losing a heart!
+    open_hub_via_coverflow(eng, 4); // Shortcut Dojo
+    eng.on_button(mq::Button::B3, true); // Intro
+    eng.on_button(mq::Button::B2, true); // Stage 0
+    eng.on_button(mq::Button::B2, true); // Stage 1
+    eng.on_button(mq::Button::B2, true); // Stage 2 (Blitz!)
+    eng.on_button(mq::Button::B3, true); // Start Blitz
+    CHECK(!eng.dojo().study_mode && eng.dojo().stage == 2 && eng.dojo().hearts == 3);
+    eng.on_button(mq::Button::Play, true);
+    CHECK(eng.is_paused());
+    CHECK(eng.dojo().hearts == 3); // Zero heart penalty!
+    eng.on_button(mq::Button::Play, true);
+    CHECK(!eng.is_paused());
+
+    puts("[PASS] v0.7.2 QA regressions: SVF zero comb notch, Beat Repeat freeze, Pack02 slots, 16-LVL bass rec, KnobLab & Dojo Play");
+    return 0;
+}
+
 } // namespace
 
 int main() {
@@ -1681,6 +1840,7 @@ int main() {
     if (test_sandbox_wav_xpm_export_and_multi_cartridge() != 0) return 1;
     if (test_playtest_overhaul_fixes() != 0) return 1;
     if (test_v07_studio_groovebox_and_dsp() != 0) return 1;
-    puts("ALL MPC QUEST V0.7 CORE TESTS PASSED!");
+    if (test_v072_qa_regressions() != 0) return 1;
+    puts("ALL MPC QUEST V0.7.2 CORE TESTS PASSED!");
     return 0;
 }

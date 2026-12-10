@@ -195,6 +195,7 @@ void MidiSurface::clear_leds() {
 
 void MidiSurface::sync_pad_leds(const uint8_t rgb_127[kNumPads][3]) {
     if (fd_ < 0) return;
+    bool all_ok = true;
     for (int p = 0; p < kNumPads; ++p) {
         uint8_t r = rgb_127[p][0] & 0x7Fu;
         uint8_t g = rgb_127[p][1] & 0x7Fu;
@@ -208,14 +209,17 @@ void MidiSurface::sync_pad_leds(const uint8_t rgb_127[kNumPads][3]) {
             prev_leds_[p][0] = r;
             prev_leds_[p][1] = g;
             prev_leds_[p][2] = b;
+        } else {
+            all_ok = false;
         }
     }
-    leds_initialized_ = true;
+    if (all_ok) leds_initialized_ = true;
 }
 
 void MidiSurface::sync_button_leds(const uint8_t btn_leds[static_cast<int>(Button::Count)]) {
     if (fd_ < 0) return;
     constexpr int kBtnCount = static_cast<int>(Button::Count);
+    bool all_ok = true;
     for (int i = 0; i < kBtnCount; ++i) {
         const ButtonMapEntry* entry = find_button_entry(static_cast<Button>(i));
         if (!entry || entry->light_kind == BtnLightKind::None) continue;
@@ -226,9 +230,11 @@ void MidiSurface::sync_button_leds(const uint8_t btn_leds[static_cast<int>(Butto
         uint8_t msg[3] = {0xB0, entry->hw_note, ac50_val};
         if (write_all(msg, sizeof(msg))) {
             prev_btn_leds_[i] = ac50_val;
+        } else {
+            all_ok = false;
         }
     }
-    btn_leds_initialized_ = true;
+    if (all_ok) btn_leds_initialized_ = true;
 }
 
 void MidiSurface::dispatch_msg(Engine& engine, uint8_t status, uint8_t d1, uint8_t d2) {

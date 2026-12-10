@@ -135,6 +135,9 @@ bool AlsaAudio::start(AudioEngine* engine) {
         stop();
         return false;
     }
+    if (rate != static_cast<unsigned int>(kSampleRate)) {
+        fprintf(stderr, "alsa: warning: negotiated sample rate %u Hz != %d Hz\n", rate, kSampleRate);
+    }
 
     int neg_p = static_cast<int>(period_frames);
     if (neg_p < 64) neg_p = 64;

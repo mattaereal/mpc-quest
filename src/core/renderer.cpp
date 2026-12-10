@@ -2695,10 +2695,10 @@ void draw_chop_lab(Canvas& c, const Engine& e) {
         }
 
         // Right A/B badge (240, 22, 72, 17)
-        uint32_t ab_col = cl.ab_sloppy_mode ? kColRed : kColGreen;
+        uint32_t ab_col = cl.ab_sloppy_mode ? kColAmber : kColGreen;
         c.fill_rect(240, 22, 72, 17, kColPanelHi);
         c.draw_rect(240, 22, 72, 17, ab_col);
-        c.draw_text_center(276, 27, cl.ab_sloppy_mode ? "B:SLOPPY" : "A:CLEAN", ab_col, 1);
+        c.draw_text_center(276, 27, cl.ab_sloppy_mode ? "B:YOURS" : "A:CLEAN", ab_col, 1);
 
         // Zoomed waveform card (8, 41, 304, 116)
         c.fill_rect(8, 41, 304, 116, kColPanel);
@@ -2807,14 +2807,10 @@ void draw_chop_lab(Canvas& c, const Engine& e) {
             c.draw_text_center(bx + 9, 131, cur_b, g_theme.is_light ? kColPanel : kColBg, 1);
         }
 
-        if (cl.ab_sloppy_mode) {
-            float slp_ms = clampf(target_ms + 38.0f, 0.0f, total_ms);
-            if (slp_ms >= win_start && slp_ms <= win_end) {
-                int bx = 10 + clampi(static_cast<int>(((slp_ms - win_start) / (win_end - win_start)) * 299.0f), 2, 297);
-                c.fill_rect(bx, 55, 2, 86, kColRed);
-                c.fill_rect(clampi(bx - 5, 12, 296), 56, 11, 10, kColRed);
-                c.draw_text_center(clampi(bx, 17, 301), 58, "B", g_theme.is_light ? kColPanel : kColBg, 1);
-            }
+        if (cl.ab_sloppy_mode && marker_ms >= win_start && marker_ms <= win_end) {
+            int bx = 10 + clampi(static_cast<int>(((marker_ms - win_start) / (win_end - win_start)) * 299.0f), 2, 297);
+            c.fill_rect(clampi(bx - 5, 12, 296), 56, 11, 10, kColAmber);
+            c.draw_text_center(clampi(bx, 17, 301), 58, "B", g_theme.is_light ? kColPanel : kColBg, 1);
         }
 
         // Live sweeping playhead (preview_timer)
