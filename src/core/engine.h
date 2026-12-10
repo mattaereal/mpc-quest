@@ -112,6 +112,8 @@ public:
     bool is_lesson_unlocked(int idx) const;
     const LessonProgress* progress_for_lesson(int idx) const;
     bool is_watch_mode() const { return watch_mode_; }
+    bool is_loop_section() const { return loop_section_; }
+    float loop_start_beat() const { return loop_start_beat_; }
     float song_beat() const { return song_beat_; }
     float speed_scale() const { return kSpeedPresets[speed_idx_]; }
     int speed_percent() const { return kSpeedPercents[speed_idx_]; }
@@ -263,6 +265,8 @@ private:
     int selected_lesson_;
 
     bool watch_mode_;
+    bool loop_section_;
+    float loop_start_beat_;
     int speed_idx_;
     float ghost_mix_;
     float backing_vol_;

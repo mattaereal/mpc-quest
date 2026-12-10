@@ -3,7 +3,7 @@
 
 (function () {
   const SAVE_KEY = "mpc_quest_save_v1";
-  const WASM_URL = "mpc_quest.wasm?v=0.5.0";
+  const WASM_URL = "mpc_quest.wasm?v=0.6.0";
   const INDEX_URLS = [
     { indexUrl: "../cartridges/index.json", baseUrl: "../cartridges/" },
     { indexUrl: "cartridges/index.json", baseUrl: "cartridges/" },

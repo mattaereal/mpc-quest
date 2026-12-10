@@ -460,13 +460,15 @@ struct EarState {
 
 struct DojoState {
     uint16_t step_idx;
-    uint8_t stage;       // 0 = Studio Pace (no timer), 1 = Guided Reflex, 2 = Blitz
+    uint8_t stage;       // 0 = Studio Pace (self-paced!), 1 = Guided Reflex (10s), 2 = Blitz (6s)
     uint8_t hearts;      // 3 hearts in Blitz
-    bool study_mode;     // true = calm Explanation Cards deck (read + try, zero timer)
+    bool study_mode;     // true = calm Explanation Cards deck (read + try live, zero timer)
     bool peek_card;      // true = inline Explanation Card open during Drill (pauses timer)
-    uint32_t tried_mask; // bitmask of cards tried hands-on in Study Mode
+    bool effect_live;    // true after executing shortcut in Study/Studio: effect stays LIVE until B3:NEXT!
+    bool mute_active;    // live Mute toggle demo state (payoff_fx == 6)
+    uint32_t tried_mask; // bitmask of cards tried hands-on
     float step_timer;    // elapsed time on current prompt
-    float payoff_timer;  // brief Before->After celebration pause
+    float payoff_timer;  // celebration pause in Reflex/Blitz
     bool payoff_active;
     float feedback_timer;
     char feedback_msg[42];

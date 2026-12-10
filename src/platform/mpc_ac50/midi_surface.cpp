@@ -26,37 +26,46 @@ int note_to_pad(uint8_t note) {
     return -1;
 }
 
+enum class BtnLightKind : uint8_t {
+    None = 0,     // No physical LED on AC50 (B1..B3, Shift, Minus, Plus, WheelPush)
+    White = 1,    // Single-color white (PadBank, NoteRepeat, Stop)
+    WhiteRed = 2, // Dual white/red (Sample, Seq, PadFx, KnobFx, Erase, Chop, Mute, Loop, 16Lvl, SmpSel, TapBpm)
+    Red = 3,      // Single-color red (SampleRecord, SeqRecord)
+    Green = 4,    // Single-color green (Play)
+};
+
 struct ButtonMapEntry {
     uint8_t hw_note;
     Button btn;
+    BtnLightKind light_kind;
 };
 
-// Verified AC50 Channel-1 hardware button MIDI IDs (Button::Power uses Linux evdev)
+// Verified AC50 Channel-1 hardware button MIDI IDs & LED capabilities (Button::Power uses Linux evdev)
 constexpr ButtonMapEntry kButtonMap[24] = {
-    {12, Button::B1},
-    {13, Button::B2},
-    {14, Button::B3},
-    {82, Button::Play},
-    {81, Button::Stop},
-    {49, Button::Shift},
-    {55, Button::Minus},
-    {54, Button::Plus},
-    {111, Button::WheelPush},
-    {1, Button::PadFx},
-    {0, Button::KnobFx},
-    {6, Button::Sample},
-    {7, Button::Seq},
-    {9, Button::Erase},
-    {11, Button::NoteRepeat},
-    {35, Button::PadBank},
-    {75, Button::Chop},
-    {43, Button::Mute},
-    {74, Button::Loop},
-    {40, Button::SixteenLevels},
-    {36, Button::SampleSelect},
-    {53, Button::TapTempo},
-    {73, Button::SampleRecord},
-    {80, Button::SeqRecord},
+    {12, Button::B1,            BtnLightKind::None},
+    {13, Button::B2,            BtnLightKind::None},
+    {14, Button::B3,            BtnLightKind::None},
+    {82, Button::Play,          BtnLightKind::Green},
+    {81, Button::Stop,          BtnLightKind::White},
+    {49, Button::Shift,         BtnLightKind::None},
+    {55, Button::Minus,         BtnLightKind::None},
+    {54, Button::Plus,          BtnLightKind::None},
+    {111, Button::WheelPush,    BtnLightKind::None},
+    {1,  Button::PadFx,         BtnLightKind::WhiteRed},
+    {0,  Button::KnobFx,        BtnLightKind::WhiteRed},
+    {6,  Button::Sample,        BtnLightKind::WhiteRed},
+    {7,  Button::Seq,           BtnLightKind::WhiteRed},
+    {9,  Button::Erase,         BtnLightKind::WhiteRed},
+    {11, Button::NoteRepeat,    BtnLightKind::White},
+    {35, Button::PadBank,       BtnLightKind::White},
+    {75, Button::Chop,          BtnLightKind::WhiteRed},
+    {43, Button::Mute,          BtnLightKind::WhiteRed},
+    {74, Button::Loop,          BtnLightKind::WhiteRed},
+    {40, Button::SixteenLevels, BtnLightKind::WhiteRed},
+    {36, Button::SampleSelect,  BtnLightKind::WhiteRed},
+    {53, Button::TapTempo,      BtnLightKind::WhiteRed},
+    {73, Button::SampleRecord,  BtnLightKind::Red},
+    {80, Button::SeqRecord,     BtnLightKind::Red},
 };
 
 bool note_to_button(uint8_t note, Button& out) {
@@ -69,11 +78,20 @@ bool note_to_button(uint8_t note, Button& out) {
     return false;
 }
 
-int button_to_hw_note(Button btn) {
+const ButtonMapEntry* find_button_entry(Button btn) {
     for (const ButtonMapEntry& e : kButtonMap) {
-        if (e.btn == btn) return static_cast<int>(e.hw_note);
+        if (e.btn == btn) return &e;
     }
-    return -1;
+    return nullptr;
+}
+
+// AC50 surface MCU button LED CC values are discrete enum states (NOT 0..127!):
+// 0 = Off, 1 = Dim, 2 = Bright (own color), 3 = RedDim, 4 = RedBright, 6 = RedFull (WhiteRed only)
+uint8_t encode_ac50_button_led(BtnLightKind kind, uint8_t level_0_255) {
+    if (kind == BtnLightKind::None || level_0_255 == 0) return 0;
+    if (level_0_255 < 100) return 1; // Dim
+    if (kind == BtnLightKind::WhiteRed && level_0_255 >= 210) return 6; // Full Red highlight!
+    return 2; // Full Bright (White, Green for Play, Red for Rec)
 }
 
 } // namespace
@@ -150,6 +168,10 @@ void MidiSurface::clear_leds() {
     if (fd_ < 0) return;
     bool all_btn_ok = true;
     for (const ButtonMapEntry& e : kButtonMap) {
+        if (e.light_kind == BtnLightKind::None) {
+            prev_btn_leds_[static_cast<int>(e.btn)] = 0;
+            continue;
+        }
         uint8_t msg[3] = {0xB0, e.hw_note, 0};
         if (write_all(msg, sizeof(msg))) {
             prev_btn_leds_[static_cast<int>(e.btn)] = 0;
@@ -195,15 +217,15 @@ void MidiSurface::sync_button_leds(const uint8_t btn_leds[static_cast<int>(Butto
     if (fd_ < 0) return;
     constexpr int kBtnCount = static_cast<int>(Button::Count);
     for (int i = 0; i < kBtnCount; ++i) {
-        int hw_note = button_to_hw_note(static_cast<Button>(i));
-        if (hw_note < 0) continue;
-        uint8_t val7 = static_cast<uint8_t>((btn_leds[i] >> 1) & 0x7Fu);
-        if (btn_leds_initialized_ && prev_btn_leds_[i] == val7) {
+        const ButtonMapEntry* entry = find_button_entry(static_cast<Button>(i));
+        if (!entry || entry->light_kind == BtnLightKind::None) continue;
+        uint8_t ac50_val = encode_ac50_button_led(entry->light_kind, btn_leds[i]);
+        if (btn_leds_initialized_ && prev_btn_leds_[i] == ac50_val) {
             continue;
         }
-        uint8_t msg[3] = {0xB0, static_cast<uint8_t>(hw_note), val7};
+        uint8_t msg[3] = {0xB0, entry->hw_note, ac50_val};
         if (write_all(msg, sizeof(msg))) {
-            prev_btn_leds_[i] = val7;
+            prev_btn_leds_[i] = ac50_val;
         }
     }
     btn_leds_initialized_ = true;

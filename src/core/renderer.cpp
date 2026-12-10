@@ -874,11 +874,10 @@ void draw_mode_select(Canvas& c, const Engine& e) {
     c.fill_rect(16, 155, 288, 1, kColBorder);
     c.draw_text_wrapped(16, 161, 47, 3, pages[sel].desc, kColText);
 
-    c.draw_text_center(160, 206, "WHEEL/P1-P8: BROWSE | SMP SEL: CART | SHF+P16", kColDim, 1);
+    c.draw_text_center(160, 206, "WHEEL/P1-P8: BROWSE | B2: CART | SHF+P16: MENU", kColDim, 1);
     draw_toast_banner(c, e);
 
-    char b2lbl[20] = "B2:";
-    str_append(b2lbl, sizeof(b2lbl), e.layout() == PadLayout::Mirrored ? "MIRROR" : "STD MAP");
+    const char* b2lbl = (e.cartridge_count() > 1) ? "B2:NEXT CART" : "B2:SETTINGS";
     const char* b3lbl = (mode_cnt == 0 && e.cartridge_count() > 1) ? "B3:NEXT CART" : "B3:ENTER";
     c.draw_softkeys("B1:SETTINGS", b2lbl, b3lbl);
 }
@@ -1012,9 +1011,8 @@ void draw_campaign_map(Canvas& c, const Engine& e) {
         c.draw_text_wrapped(rx + 8, 144, 21, 5, l.tip, kColText);
     }
 
-    char b2lbl[20] = "B2:";
-    str_append(b2lbl, sizeof(b2lbl), e.layout() == PadLayout::Mirrored ? "MIRROR" : "STD MAP");
-    c.draw_softkeys("B1:HUB", b2lbl, "B3:OPEN");
+    draw_toast_banner(c, e);
+    c.draw_softkeys("B1:HUB", "B2:SETTINGS", "B3:OPEN");
 }
 
 void draw_posture_lab(Canvas& c, const Engine& e) {
@@ -1109,9 +1107,7 @@ void draw_lesson_intro(Canvas& c, const Engine& e) {
     const Cartridge& cart = e.cartridge();
     const LessonDef& l = cart.lessons[e.selected_lesson()];
     uint16_t mask = 0;
-    if (l.mode == LessonMode::EarEcho) {
-        mask = 0x000Fu;
-    } else if (l.mode == LessonMode::ShortcutDojo) {
+    if (l.mode == LessonMode::ShortcutDojo) {
         for (uint16_t i = 0; i < l.sub_count; ++i) {
             uint16_t idx = l.sub_offset + i;
             if (idx < cart.dojo_pool_count && cart.dojo_pool[idx].pad >= 0 && cart.dojo_pool[idx].pad < kNumPads) {
@@ -1239,9 +1235,14 @@ void draw_lesson_intro(Canvas& c, const Engine& e) {
 
                 char pnum[6];
                 fmt_int(pnum, sizeof(pnum), pad + 1);
-                c.draw_text(px + 3, py + 3, pnum, used ? kColText : kColDim, 1);
+                c.draw_text(px + 2, py + 3, pnum, used ? kColText : kColDim, 1);
                 if (used) {
-                    c.draw_text_center(px + cell / 2, py + 18, e.physical_pad_finger(pad), kColText, 1);
+                    if (l.mode == LessonMode::ChopLab || l.mode == LessonMode::ScaleLab) {
+                        c.draw_text_center(px + cell / 2, py + 18, e.physical_pad_finger(pad), kColText, 1);
+                    } else {
+                        c.draw_text_right(px + cell - 2, py + 3, e.physical_pad_finger(pad), kColAmber, 1);
+                        c.draw_text(px + 3, py + 19, e.physical_pad_label(pad), kColText, 1, 4);
+                    }
                 }
             }
         }
@@ -1429,6 +1430,7 @@ void draw_lesson_intro(Canvas& c, const Engine& e) {
     } else if (l.mode == LessonMode::ChopLab || l.mode == LessonMode::ScaleLab) {
         b2 = "B2:FIXED MAP";
     }
+    draw_toast_banner(c, e);
     c.draw_softkeys("B1:BACK", b2, b3);
 }
 
@@ -1503,6 +1505,15 @@ void draw_highway(Canvas& c, const Engine& e) {
         c.fill_rect(182, 3, 58, 12, scale_col(kColAmber, 0.35f));
         c.draw_rect(182, 3, 58, 12, kColAmber);
         c.draw_text_center(211, 6, "WATCH", kColAmber, 1);
+    } else if (e.is_loop_section()) {
+        int b1 = static_cast<int>(e.loop_start_beat() / 4.0f) + 1;
+        char ltxt[12] = "LP B";
+        str_append_int(ltxt, sizeof(ltxt), b1);
+        str_append(ltxt, sizeof(ltxt), "-");
+        str_append_int(ltxt, sizeof(ltxt), b1 + 1);
+        c.fill_rect(182, 3, 58, 12, scale_col(kColRed, 0.35f));
+        c.draw_rect(182, 3, 58, 12, kColAmber);
+        c.draw_text_center(211, 6, ltxt, kColAmber, 1);
     } else {
         c.fill_rect(182, 3, 58, 12, scale_col(kColGreen, 0.25f));
         c.draw_rect(182, 3, 58, 12, kColGreen);
@@ -1512,6 +1523,11 @@ void draw_highway(Canvas& c, const Engine& e) {
     float total_beats = static_cast<float>(l.bars * 4);
     float prog = clampf(e.song_beat() / (total_beats > 0.0f ? total_beats : 1.0f), 0.0f, 1.0f);
     c.fill_rect(0, 16, 246, 2, rgb32(28, 36, 52));
+    if (e.is_loop_section() && total_beats > 0.0f) {
+        int lx0 = static_cast<int>(246.0f * clampf(e.loop_start_beat() / total_beats, 0.0f, 1.0f));
+        int lx1 = static_cast<int>(246.0f * clampf((e.loop_start_beat() + 8.0f) / total_beats, 0.0f, 1.0f));
+        if (lx1 > lx0) c.fill_rect(lx0, 16, lx1 - lx0, 2, kColAmber);
+    }
     c.fill_rect(0, 16, static_cast<int>(246.0f * prog), 2, kColCyan);
 
     const int hw_top = 18, hw_bot = 223, hit_y = 196;
@@ -1769,7 +1785,9 @@ void draw_layer_builder(Canvas& c, const Engine& e) {
     }
 
     // Active prompt or toast feedback banner
-    uint32_t banner_col = (seq.phase == BuilderPhase::MuteJam)
+    bool layer_ready = (seq.phase == BuilderPhase::Recording && seq.strict_mode &&
+                        e.builder_layer_recipe_complete(seq.active_layer));
+    uint32_t banner_col = (seq.phase == BuilderPhase::MuteJam || layer_ready)
                               ? kColGreen
                               : to_col(Engine::builder_layer_color(l.sample_first, seq.active_layer));
     c.fill_rect(6, 22, 308, 20, kColPanelHi);
@@ -1778,6 +1796,11 @@ void draw_layer_builder(Canvas& c, const Engine& e) {
         c.draw_text_center(160, 28, seq.feedback_msg, kColGold, 1);
     } else if (seq.phase == BuilderPhase::MuteJam) {
         c.draw_text_center(160, 28, "TAP P9-P12 TO MUTE LAYERS! OTHER PADS LIVE!", kColGreen, 1);
+    } else if (layer_ready) {
+        const char* rmsg = (seq.active_layer + 1 < kSeqLayers)
+            ? "LAYER COMPLETE! PRESS B3 -> NEXT LAYER"
+            : "ALL 4 LAYERS COMPLETE! PRESS B3 -> MUTE JAM!";
+        c.draw_text_center(160, 28, rmsg, kColGreen, 1);
     } else {
         c.draw_text_center(160, 28, Engine::builder_layer_prompt(l.sample_first, seq.active_layer), kColText, 1);
     }
@@ -2017,10 +2040,14 @@ void draw_shortcut_dojo(Canvas& c, const Engine& e) {
         // Calm interactive footer inside card (y=183..213)
         c.fill_rect(20, 183, 280, 1, kColBorder);
         uint8_t pidx = (step.payoff_fx < 13) ? step.payoff_fx : 0;
-        if (dojo.payoff_active) {
+        if (dojo.payoff_active || dojo.effect_live) {
             c.fill_rect(18, 189, 284, 22, g_theme.is_light ? kColPanelHi : scale_col(kColGreen, 0.16f));
             c.draw_rect(18, 189, 284, 22, kColGreen);
-            c.draw_text_center(160, 196, kPayoffBanners[pidx], kColGreen, 1);
+            const char* live_msg = kPayoffBanners[pidx];
+            if (pidx == 5) live_msg = "16 LEVELS LIVE! PLAY PADS P1-P16 BASS!";
+            else if (pidx == 6) live_msg = dojo.mute_active ? "TRACK MUTED! TAP MUTE OR P1-P4 TO UNMUTE" : "TRACK LIVE! TAP MUTE OR P1-P4 TO DROP";
+            else if (!dojo.payoff_active) live_msg = "EFFECT LIVE! TAP PADS TO TEST | B2: NEXT";
+            c.draw_text_center(160, 196, live_msg, kColGreen, 1);
         } else if (dojo.feedback_timer > 0.0f && dojo.feedback_msg[0]) {
             c.draw_text_center(160, 196, dojo.feedback_msg, kColAmber, 1);
         } else if (dojo.peek_card) {
@@ -2071,8 +2098,8 @@ void draw_shortcut_dojo(Canvas& c, const Engine& e) {
     // Sleek 3px timer strip ONLY when timed (no boxy timer clutter!)
     if (dojo.stage > 0) {
         float eff_limit = (dojo.stage == 2)
-            ? ((step.time_limit_s > 0.1f && step.time_limit_s <= 4.75f) ? step.time_limit_s : 4.5f)
-            : ((step.time_limit_s > 0.1f) ? step.time_limit_s : 8.0f);
+            ? ((step.time_limit_s > 0.1f && step.time_limit_s <= 6.0f) ? (step.time_limit_s + 1.5f) : 6.0f)
+            : 10.0f;
         float rem = clampf(1.0f - dojo.step_timer / eff_limit, 0.0f, 1.0f);
         uint32_t tcol = (rem > 0.50f) ? kColGreen : (rem > 0.25f ? kColAmber : kColRed);
         c.fill_rect(0, 19, kScreenW, 3, kColInset);
@@ -2080,13 +2107,14 @@ void draw_shortcut_dojo(Canvas& c, const Engine& e) {
     }
 
     // Single clean Drill Card (x=12, y=28, w=296, h=154)
-    uint32_t d_border = dojo.payoff_active ? kColGreen : v_accent;
+    bool self_paced_live = (dojo.stage == 0 && dojo.effect_live);
+    uint32_t d_border = (dojo.payoff_active || self_paced_live) ? kColGreen : v_accent;
     c.fill_rect(12, 28, 296, 154, kColPanel);
     c.draw_rect(12, 28, 296, 154, d_border);
     c.fill_rect(12, 28, 3, 154, d_border);
 
-    c.draw_text_center(160, 38, dojo.payoff_active ? "LOCKED!" : "STUDIO SITUATION",
-                       dojo.payoff_active ? kColGreen : kColDim, 1);
+    c.draw_text_center(160, 38, self_paced_live ? "EFFECT LIVE - TRY IT OUT!" : (dojo.payoff_active ? "LOCKED!" : "STUDIO SITUATION"),
+                       (dojo.payoff_active || self_paced_live) ? kColGreen : kColDim, 1);
 
     // Musical scenario prompt
     size_t slen = str_len(step.scenario);
@@ -2101,7 +2129,15 @@ void draw_shortcut_dojo(Canvas& c, const Engine& e) {
     c.fill_rect(28, 102, 264, 1, kColBorder);
 
     // Action area: clean keycaps in Studio/Payoff, or calm recall cue in Reflex/Blitz
-    if (dojo.stage == 0 || dojo.payoff_active) {
+    uint8_t pidx = (step.payoff_fx < 13) ? step.payoff_fx : 0;
+    if (self_paced_live) {
+        const char* try_hint = "PLAY PADS TO HEAR IT, THEN PRESS B3 ->";
+        if (pidx == 5) try_hint = "PLAY ANY PAD P1-P16 FOR 16-LVL BASS!";
+        else if (pidx == 6) try_hint = dojo.mute_active ? "MUTED! TAP MUTE OR P1-P4 TO UNMUTE!" : "LIVE! TAP MUTE OR P1-P4 TO DROP!";
+        c.draw_text_center(160, 112, try_hint, kColGreen, 1);
+        draw_keycaps(c, 160, 128, step.hint, kColGreen, true);
+        c.draw_text_center(160, 156, "GOT IT? PRESS B3: NEXT -> WHEN READY", kColAmber, 1);
+    } else if (dojo.stage == 0 || dojo.payoff_active) {
         c.draw_text_center(160, 112, dojo.payoff_active ? "EXECUTED:" : "PRESS SHORTCUT:",
                            dojo.payoff_active ? kColGreen : kColDim, 1);
         draw_keycaps(c, 160, 128, step.hint, dojo.payoff_active ? kColGreen : kColGold, true);
@@ -2111,8 +2147,7 @@ void draw_shortcut_dojo(Canvas& c, const Engine& e) {
     }
 
     // Single clean bottom feedback zone (y=190..216) - no noisy score/combo/acc strip!
-    uint8_t pidx = (step.payoff_fx < 13) ? step.payoff_fx : 0;
-    if (dojo.payoff_active) {
+    if (dojo.payoff_active || self_paced_live) {
         c.fill_rect(12, 190, 296, 26, g_theme.is_light ? kColPanelHi : scale_col(kColGreen, 0.16f));
         c.draw_rect(12, 190, 296, 26, kColGreen);
         c.draw_text_center(160, 199, kPayoffBanners[pidx], kColGreen, 1);
@@ -2124,7 +2159,7 @@ void draw_shortcut_dojo(Canvas& c, const Engine& e) {
         c.draw_text_center(160, 199, "B2 / WHEEL: OPEN EXPLANATION CARD", kColDim, 1);
     }
 
-    c.draw_softkeys("B1:MAP", "B2:INFO CARD", "B3:RESTART");
+    c.draw_softkeys("B1:MAP", "B2:INFO CARD", self_paced_live ? "B3:NEXT ->" : "B3:RESTART");
 }
 
 float knob_lab_fx_value(const KnobLabState& kl, KnobFxParam fx) {

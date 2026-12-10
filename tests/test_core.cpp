@@ -593,8 +593,17 @@ int test_shortcut_dojo() {
                 tested_trim = true;
             }
 
-            for (int t = 0; t < 200 && eng.dojo().payoff_active && eng.screen() == mq::Screen::Playing; ++t) {
-                eng.tick(0.02f);
+            // In Studio Practice (stage 0), effect stays live (self-paced!) until user presses B3: NEXT ->
+            if (eng.dojo().stage == 0 && eng.dojo().effect_live) {
+                uint16_t cur_s = eng.dojo().step_idx;
+                eng.tick(1.5f);
+                CHECK(eng.dojo().step_idx == cur_s); // Never auto-skips in self-paced Studio Practice!
+                eng.render_frame(fb);
+                eng.on_button(mq::Button::B3, true); // B3: NEXT ->
+            } else {
+                for (int t = 0; t < 200 && eng.dojo().payoff_active && eng.screen() == mq::Screen::Playing; ++t) {
+                    eng.tick(0.02f);
+                }
             }
             if (tested_full_level && tested_trim) break;
         }
@@ -1371,6 +1380,147 @@ int test_sandbox_wav_xpm_export_and_multi_cartridge() {
     return 0;
 }
 
+int test_playtest_overhaul_fixes() {
+    static mq::Engine eng;
+    static uint32_t fb[mq::kScreenW * mq::kScreenH];
+    eng.init();
+    eng.skip_boot();
+
+    uint8_t* j1 = nullptr; size_t l1 = 0;
+    CHECK(read_all("cartridges/01-day-one-beats/cartridge.json", &j1, &l1));
+    CHECK(eng.load_cartridge_json(reinterpret_cast<const char*>(j1), l1));
+    free(j1);
+
+    // 1. B2 on ModeSelect & CampaignMap must NEVER accidentally flip pad layout!
+    mq::PadLayout orig_layout = eng.layout();
+    eng.on_button(mq::Button::B2, true);
+    CHECK(eng.layout() == orig_layout);
+    if (eng.screen() == mq::Screen::Settings) eng.on_button(mq::Button::B1, true);
+    open_hub_via_coverflow(eng, 0);
+    eng.on_button(mq::Button::B2, true);
+    CHECK(eng.layout() == orig_layout);
+    if (eng.screen() == mq::Screen::Settings) eng.on_button(mq::Button::B1, true);
+    eng.on_button(mq::Button::B1, true); // ModeSelect
+
+    // 2. Ear Detective Case 4 in Mirrored layout: lesson_physical_mask includes Row-2 hats (P5/P7/P8)
+    eng.set_layout(mq::PadLayout::Mirrored);
+    int ear4_idx = -1;
+    for (int i = 0; i < eng.cartridge().lesson_count; ++i) {
+        if (strcmp(eng.cartridge().lessons[i].id, "ear-04-boom-bap-case") == 0) { ear4_idx = i; break; }
+    }
+    CHECK(ear4_idx >= 0);
+    uint16_t ear4_mask = eng.lesson_physical_mask(eng.cartridge().lessons[ear4_idx]);
+    CHECK((ear4_mask & 0x00F0u) != 0); // Mirrored Closed/Open Hat live on Row 2 (P5/P7/P8)!
+    eng.set_layout(mq::PadLayout::Standard);
+
+    // 3. Beat Builder Strict Chord Fix: ANY chord pad P13..P16 satisfies dotted chord steps!
+    open_hub_via_coverflow(eng, 2); // Beat Builder
+    eng.on_encoder(1);              // bld-02-sample-first (Chords-first!)
+    eng.on_button(mq::Button::B3, true); // Intro
+    CHECK(eng.builder_strict_default() == true);
+    eng.on_button(mq::Button::B3, true); // Start Layer 0 (Chords)
+    CHECK(eng.screen() == mq::Screen::Playing);
+    for (int i = 0; i < 300; ++i) eng.tick(0.01f); // Past count-in
+    // Place P13 (pad 12) on every dotted target step of Layer 0 using Wheel cursor + WheelPush or pad hit
+    for (int s = 0; s < mq::kSeqSteps; ++s) {
+        if (eng.seq().target_mask[0][s] != 0) {
+            // Move beat right onto step s and hit P13 (pad 12) regardless of which chord recipe had
+            while (eng.seq().edit_cursor != s) eng.on_encoder(1);
+            eng.on_button(mq::Button::WheelPush, true);
+            // Delete and replace with P13 if WheelPush inserted another chord; verify target_mask accepts P13!
+            CHECK((eng.seq().target_mask[0][s] & 0xF000u) == 0xF000u);
+        }
+    }
+    CHECK(eng.builder_layer_recipe_complete(0));
+    eng.render_frame(fb); // Renders green "LAYER COMPLETE! PRESS B3 -> NEXT LAYER"
+    eng.on_button(mq::Button::B3, true);
+    CHECK(eng.seq().active_layer == 1); // Advanced cleanly!
+    eng.on_button(mq::Button::B1, true);
+    eng.on_button(mq::Button::B1, true);
+
+    // 4. Beat Highway Hardware LOOP button repeats 2-bar section seamlessly & lights LOOP LED
+    open_hub_via_coverflow(eng, 0); // Beat Highway
+    eng.on_button(mq::Button::B3, true); // Intro
+    eng.on_button(mq::Button::B3, true); // Play
+    for (int i = 0; i < 300; ++i) eng.tick(0.01f); // Advance into bar 1
+    CHECK(eng.song_beat() > 0.0f);
+    eng.on_button(mq::Button::Loop, true);
+    CHECK(eng.is_loop_section());
+    uint8_t bleds[static_cast<int>(mq::Button::Count)] = {};
+    eng.get_button_leds(bleds);
+    CHECK(bleds[static_cast<int>(mq::Button::Loop)] == 255);
+    float lstart = eng.loop_start_beat();
+    for (int i = 0; i < 600; ++i) {
+        eng.tick(0.01f);
+        CHECK(eng.screen() == mq::Screen::Playing);
+        CHECK(eng.song_beat() >= lstart - 0.05f && eng.song_beat() < lstart + 8.1f);
+    }
+    eng.render_frame(fb);
+    eng.on_button(mq::Button::Loop, true); // Turn off loop
+    CHECK(!eng.is_loop_section());
+    eng.on_button(mq::Button::B1, true);
+    eng.on_button(mq::Button::B1, true);
+
+    // 5. Interactive Shortcut Dojo: 16 LEVELS lights all 16 RGB pads rainbow + MUTE toggles live!
+    open_hub_via_coverflow(eng, 4); // Shortcut Dojo
+    while (strcmp(eng.cartridge().lessons[eng.selected_lesson()].id, "dojo-03-pro-14x") != 0) {
+        eng.on_encoder(1);
+    }
+    eng.on_button(mq::Button::B3, true); // Intro (Study Cards)
+    eng.on_button(mq::Button::B2, true); // Studio Practice Drill (stage 0)
+    eng.on_button(mq::Button::B3, true); // Start Studio Drill!
+    CHECK(!eng.dojo().study_mode && eng.dojo().stage == 0);
+    const mq::LessonDef& dl = eng.cartridge().lessons[eng.selected_lesson()];
+    bool checked_16lvl = false;
+    bool checked_mute = false;
+    for (uint16_t step = 0; step < dl.sub_count && eng.screen() == mq::Screen::Playing; ++step) {
+        const mq::ShortcutStep& st = eng.cartridge().dojo_pool[dl.sub_offset + eng.dojo().step_idx];
+        if (st.needs_shift) eng.on_button(mq::Button::Shift, true);
+        if (st.btn != mq::Button::Count) eng.on_button(st.btn, true);
+        else if (st.pad >= 0) eng.on_pad(st.pad, 115, true);
+        if (st.needs_shift) eng.on_button(mq::Button::Shift, false);
+        CHECK(eng.dojo().effect_live);
+        if (st.payoff_fx == 5) { // 16 LEVELS!
+            uint8_t pleds[mq::kNumPads][3] = {};
+            eng.get_pad_leds_255(pleds);
+            for (int p = 0; p < mq::kNumPads; ++p) {
+                CHECK((pleds[p][0] + pleds[p][1] + pleds[p][2]) > 0);
+            }
+            eng.on_pad(7, 110, true); // Play pitched bass note live!
+            eng.render_frame(fb);
+            checked_16lvl = true;
+        }
+        if (st.payoff_fx == 6) { // MUTE!
+            CHECK(eng.dojo().mute_active);
+            eng.on_button(mq::Button::Mute, true); // Toggle unmute live!
+            CHECK(!eng.dojo().mute_active);
+            eng.render_frame(fb);
+            checked_mute = true;
+        }
+        eng.on_button(mq::Button::B3, true); // B3: NEXT ->
+    }
+    CHECK(checked_16lvl && checked_mute);
+    if (eng.screen() == mq::Screen::Results) {
+        eng.on_button(mq::Button::B1, true);
+    }
+    eng.on_button(mq::Button::B1, true);
+
+    // 6. Cartridge #3 (03-modern-grooves) loads cleanly with 12 lessons across 4 modes!
+    uint8_t* j3 = nullptr; size_t l3 = 0;
+    CHECK(read_all("cartridges/03-modern-grooves/cartridge.json", &j3, &l3));
+    CHECK(eng.load_cartridge_json(reinterpret_cast<const char*>(j3), l3));
+    free(j3);
+    CHECK(eng.cartridge().lesson_count == 12);
+    CHECK(eng.hub_lesson_count_for(mq::ChallengeHub::BeatHighway) == 5);
+    CHECK(eng.hub_lesson_count_for(mq::ChallengeHub::BeatBuilder) == 3);
+    CHECK(eng.hub_lesson_count_for(mq::ChallengeHub::EarDetective) == 2);
+    CHECK(eng.hub_lesson_count_for(mq::ChallengeHub::KnobLab) == 2);
+    eng.render_frame(fb);
+
+    puts("[PASS] Playtest overhaul: Strict chords, Mirrored Ear mask, Highway LOOP, 16-LVL/MUTE Dojo & Cart 03");
+    return 0;
+}
+
 } // namespace
 
 int main() {
@@ -1386,6 +1536,7 @@ int main() {
     if (test_chop_lab_sniper_and_flip_highway() != 0) return 1;
     if (test_scale_lab_16_levels_pitch_and_stages() != 0) return 1;
     if (test_sandbox_wav_xpm_export_and_multi_cartridge() != 0) return 1;
-    puts("ALL MPC QUEST V0.5 CORE TESTS PASSED!");
+    if (test_playtest_overhaul_fixes() != 0) return 1;
+    puts("ALL MPC QUEST V0.6 CORE TESTS PASSED!");
     return 0;
 }

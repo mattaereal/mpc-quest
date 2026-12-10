@@ -121,6 +121,8 @@ void Engine::init() {
     selected_lesson_ = 0;
 
     watch_mode_ = false;
+    loop_section_ = false;
+    loop_start_beat_ = 0.0f;
     speed_idx_ = 2;
     ghost_mix_ = 0.0f;
     backing_vol_ = 0.78f;
@@ -308,6 +310,9 @@ void Engine::set_layout(PadLayout layout) {
 
 void Engine::toggle_layout() {
     set_layout(layout_ == PadLayout::Standard ? PadLayout::Mirrored : PadLayout::Standard);
+    show_toast(layout_ == PadLayout::Mirrored ? "PAD LAYOUT: MIRRORED (2-HAND)" : "PAD LAYOUT: STANDARD (AKAI)",
+               layout_ == PadLayout::Mirrored ? "P1/P4 KICK, P2/P3 SNARE, P5/P7 HATS" : "P1 KICK, P2 SNARE, P3/P4 HATS",
+               false, 2.2f);
     audio_.trigger_click(true, 0.3f);
 }
 
@@ -1105,6 +1110,7 @@ void Engine::build_recipe_targets(const LessonDef& l) {
         if (role == 0) mask |= (1u << 0);
         else if (role == 1) mask |= (1u << 1);
         else if (role == 2) mask |= (1u << 2);
+        else if (role == 3) mask |= 0xF000u; // Any chord pad (P13-P16) satisfies dotted chord step!
         seq_.target_mask[ly][step] |= mask;
     }
 }
@@ -1482,6 +1488,8 @@ void Engine::start_lesson(int idx, bool watch_only) {
     selected_lesson_ = idx;
     LessonDef& l = cart_.lessons[idx];
     watch_mode_ = (l.mode == LessonMode::BeatHighway) ? watch_only : false;
+    loop_section_ = false;
+    loop_start_beat_ = 0.0f;
     paused_ = false;
     erase_held_ = false;
     erase_used_ = false;
@@ -1654,6 +1662,8 @@ void Engine::finish_lesson() {
 
     if (watch_mode_) {
         watch_mode_ = false;
+    loop_section_ = false;
+    loop_start_beat_ = 0.0f;
         set_screen(Screen::LessonIntro);
         return;
     }
@@ -2068,7 +2078,7 @@ void Engine::start_dojo_drill(bool reset_stage_auto) {
 }
 
 void Engine::handle_dojo_input(Button btn, int physical_pad) {
-    if (dojo_.payoff_active && !dojo_.study_mode) return;
+    if (dojo_.payoff_active && !dojo_.study_mode && dojo_.stage > 0) return;
     const LessonDef& l = cart_.lessons[selected_lesson_];
     if (dojo_.step_idx >= l.sub_count) {
         if (!dojo_.study_mode) finish_lesson();
@@ -2088,6 +2098,52 @@ void Engine::handle_dojo_input(Button btn, int physical_pad) {
         : (st.btn != Button::Count && st.btn == btn);
     bool match = target_match && (shift_held_ == st.needs_shift);
 
+    // Interactive hands-on pad play while effect_live is active (Study Card OR Studio Practice)!
+    if (dojo_.effect_live && is_pad && !match) {
+        if (st.payoff_fx == 5) {
+            // 16 Levels live pitch rainbow: every pad P1..P16 plays pitched bass!
+            int semi = physical_pad - 5; // -5..+10 semitones
+            float rate = semitones_to_rate(semi);
+            audio_.trigger_pad_ex(16, 0.95f, 1.05f, 0.0f, 3, rate, 0, 0, true);
+            pad_flash_[physical_pad] = 1.0f;
+            pad_flash_grade_[physical_pad] = HitGrade::Perfect;
+            return;
+        } else if (st.payoff_fx == 0) {
+            // Full Level live demo: every tap slams at max 127 velocity!
+            trigger_kit_slot(physical_to_kit_slot(physical_pad), 127, 1.22f);
+            pad_flash_[physical_pad] = 1.0f;
+            pad_flash_grade_[physical_pad] = HitGrade::Perfect;
+            return;
+        } else if (st.payoff_fx == 4) {
+            // Chop live demo: P1..P4 play 4 chopped Rhodes chords!
+            int cslot = 12 + (physical_pad & 3);
+            trigger_kit_slot(cslot, 118, 1.05f);
+            pad_flash_[physical_pad] = 1.0f;
+            pad_flash_grade_[physical_pad] = HitGrade::Perfect;
+            return;
+        } else if (st.payoff_fx == 3) {
+            // Note Repeat live demo: rhythmic slicer roll on hat/pad!
+            audio_.set_slicer(16.0f, 0.72f);
+            trigger_kit_slot(physical_to_kit_slot(physical_pad), 120, 1.05f);
+            pad_flash_[physical_pad] = 1.0f;
+            pad_flash_grade_[physical_pad] = HitGrade::Perfect;
+            return;
+        } else if (st.payoff_fx == 6) {
+            // Mute live demo: tapping P1..P4 toggles backing mute on/off!
+            dojo_.mute_active = !dojo_.mute_active;
+            str_copy(dojo_.feedback_msg, sizeof(dojo_.feedback_msg),
+                     dojo_.mute_active ? "DRUMS MUTED! TAP AGAIN TO UNMUTE" : "DRUMS BACK IN! TAP MUTE AGAIN");
+            dojo_.feedback_timer = 1.8f;
+            audio_.trigger_click(!dojo_.mute_active, 0.35f);
+            return;
+        } else {
+            trigger_kit_slot(physical_to_kit_slot(physical_pad), 112, 1.0f);
+            pad_flash_[physical_pad] = 1.0f;
+            pad_flash_grade_[physical_pad] = HitGrade::None;
+            return;
+        }
+    }
+
     if (dojo_.study_mode) {
         if (match) {
             if (dojo_.step_idx < 32) {
@@ -2097,11 +2153,24 @@ void Engine::handle_dojo_input(Button btn, int physical_pad) {
                 pad_flash_[physical_pad] = 1.0f;
                 pad_flash_grade_[physical_pad] = HitGrade::Perfect;
             }
+            dojo_.effect_live = true;
+            if (st.payoff_fx == 6) dojo_.mute_active = !dojo_.mute_active;
             trigger_dojo_payoff(st.payoff_fx);
             dojo_.payoff_active = true;
-            dojo_.payoff_timer = 1.6f;
-            str_copy(dojo_.feedback_msg, sizeof(dojo_.feedback_msg), "TRIED! HEAR THE EFFECT");
-            dojo_.feedback_timer = 1.8f;
+            dojo_.payoff_timer = 2.0f;
+            if (st.payoff_fx == 5) {
+                str_copy(dojo_.feedback_msg, sizeof(dojo_.feedback_msg), "16 LEVELS ON! TAP ANY PAD P1-P16!");
+            } else if (st.payoff_fx == 6) {
+                str_copy(dojo_.feedback_msg, sizeof(dojo_.feedback_msg),
+                         dojo_.mute_active ? "MUTE ON! HEAR THE BREAKDOWN!" : "UNMUTED! BEAT BACK IN!");
+            } else if (st.payoff_fx == 4) {
+                str_copy(dojo_.feedback_msg, sizeof(dojo_.feedback_msg), "CHOPPED! TAP P1-P4 TO FLIP SLICES!");
+            } else if (st.payoff_fx == 0) {
+                str_copy(dojo_.feedback_msg, sizeof(dojo_.feedback_msg), "FULL LEVEL! TAP PADS FOR MAX PUNCH!");
+            } else {
+                str_copy(dojo_.feedback_msg, sizeof(dojo_.feedback_msg), "EFFECT LIVE! TEST IT OR B2: NEXT!");
+            }
+            dojo_.feedback_timer = 2.5f;
         } else {
             if (target_match && st.needs_shift && !shift_held_) {
                 str_copy(dojo_.feedback_msg, sizeof(dojo_.feedback_msg), "HOLD SHIFT FIRST!");
@@ -2117,6 +2186,17 @@ void Engine::handle_dojo_input(Button btn, int physical_pad) {
         return;
     }
 
+    // In Studio Practice (stage == 0), if effect_live is already active and user re-presses the shortcut, let them test it again!
+    if (dojo_.stage == 0 && dojo_.effect_live && match) {
+        if (st.payoff_fx == 6) dojo_.mute_active = !dojo_.mute_active;
+        trigger_dojo_payoff(st.payoff_fx);
+        str_copy(dojo_.feedback_msg, sizeof(dojo_.feedback_msg),
+                 (st.payoff_fx == 6 && !dojo_.mute_active) ? "UNMUTED! PRESS B3 WHEN READY ->"
+                                                           : "NICELY DONE! PRESS B3: NEXT ->");
+        dojo_.feedback_timer = 2.0f;
+        return;
+    }
+
     if (match) {
         dojo_.peek_card = false;
         save_.total_hits++;
@@ -2124,7 +2204,7 @@ void Engine::handle_dojo_input(Button btn, int physical_pad) {
         if (stats_.combo > stats_.max_combo) stats_.max_combo = stats_.combo;
         int mult = combo_multiplier(stats_.combo);
 
-        if (dojo_.stage == 0 || dojo_.step_timer <= 2.2f) {
+        if (dojo_.stage == 0 || dojo_.step_timer <= 3.5f) {
             stats_.perfect_count++;
             stats_.score += static_cast<uint32_t>(150 * mult);
             stats_.last_grade = HitGrade::Perfect;
@@ -2142,10 +2222,27 @@ void Engine::handle_dojo_input(Button btn, int physical_pad) {
 
         trigger_dojo_payoff(st.payoff_fx);
         dojo_.payoff_active = true;
-        dojo_.payoff_timer = 1.15f;
-        str_copy(dojo_.feedback_msg, sizeof(dojo_.feedback_msg), "LOCKED! ");
-        str_append(dojo_.feedback_msg, sizeof(dojo_.feedback_msg), st.feature);
-        dojo_.feedback_timer = 1.25f;
+        if (dojo_.stage == 0) {
+            // Self-paced Studio Practice: keep effect LIVE and wait for B3: NEXT ->!
+            dojo_.effect_live = true;
+            if (st.payoff_fx == 6) dojo_.mute_active = true;
+            dojo_.payoff_timer = 0.0f; // Manual advance via B3!
+            if (st.payoff_fx == 5) {
+                str_copy(dojo_.feedback_msg, sizeof(dojo_.feedback_msg), "PLAY P1-P16 BASS! READY? B3:NEXT");
+            } else if (st.payoff_fx == 6) {
+                str_copy(dojo_.feedback_msg, sizeof(dojo_.feedback_msg), "DRUMS MUTED! TAP MUTE OR B3:NEXT");
+            } else {
+                str_copy(dojo_.feedback_msg, sizeof(dojo_.feedback_msg), "GOT IT! PRACTICE MORE OR B3:NEXT");
+            }
+            dojo_.feedback_timer = 3.0f;
+        } else {
+            dojo_.effect_live = true;
+            if (st.payoff_fx == 6) dojo_.mute_active = true;
+            dojo_.payoff_timer = 1.35f;
+            str_copy(dojo_.feedback_msg, sizeof(dojo_.feedback_msg), "LOCKED! ");
+            str_append(dojo_.feedback_msg, sizeof(dojo_.feedback_msg), st.feature);
+            dojo_.feedback_timer = 1.45f;
+        }
     } else {
         if (dojo_.peek_card) {
             if (target_match && st.needs_shift && !shift_held_) {
@@ -2172,7 +2269,7 @@ void Engine::handle_dojo_input(Button btn, int physical_pad) {
             str_copy(dojo_.feedback_msg, sizeof(dojo_.feedback_msg), "TRY: ");
             str_append(dojo_.feedback_msg, sizeof(dojo_.feedback_msg), st.hint);
         }
-        dojo_.feedback_timer = 1.2f;
+        dojo_.feedback_timer = 1.4f;
         audio_.trigger_click(false, 0.35f);
         if (is_pad) {
             pad_flash_[physical_pad] = 0.85f;
@@ -2410,6 +2507,8 @@ void Engine::on_button(Button btn, bool pressed) {
                 if (l.sub_count > 0) {
                     dojo_.step_idx = static_cast<uint16_t>((dojo_.step_idx + 1) % l.sub_count);
                     dojo_.payoff_active = false;
+                    dojo_.effect_live = false;
+                    dojo_.mute_active = false;
                     dojo_.payoff_timer = 0.0f;
                     dojo_.feedback_timer = 0.0f;
                     dojo_.feedback_msg[0] = '\0';
@@ -2424,6 +2523,8 @@ void Engine::on_button(Button btn, bool pressed) {
                 if (l.sub_count > 0) {
                     dojo_.step_idx = static_cast<uint16_t>((dojo_.step_idx + l.sub_count - 1) % l.sub_count);
                     dojo_.payoff_active = false;
+                    dojo_.effect_live = false;
+                    dojo_.mute_active = false;
                     dojo_.payoff_timer = 0.0f;
                     dojo_.feedback_timer = 0.0f;
                     dojo_.feedback_msg[0] = '\0';
@@ -2445,7 +2546,7 @@ void Engine::on_button(Button btn, bool pressed) {
 
         // Drill mode
         if (btn == Button::B2) {
-            if (!dojo_.payoff_active && dojo_.step_idx < l.sub_count &&
+            if ((!dojo_.payoff_active || dojo_.stage == 0) && dojo_.step_idx < l.sub_count &&
                 static_cast<uint32_t>(l.sub_offset) + dojo_.step_idx < cart_.dojo_pool_count) {
                 dojo_.peek_card = !dojo_.peek_card;
                 dojo_.feedback_timer = 0.0f;
@@ -2455,9 +2556,15 @@ void Engine::on_button(Button btn, bool pressed) {
             update_leds();
             return;
         }
-        if (btn == Button::B3) {
-            if (dojo_.peek_card) {
+        if (btn == Button::B3 || (dojo_.stage == 0 && dojo_.effect_live && (btn == Button::WheelPush || btn == Button::Play))) {
+            if (dojo_.peek_card || (dojo_.stage == 0 && dojo_.effect_live)) {
                 dojo_.peek_card = false;
+                dojo_.payoff_active = false;
+                dojo_.effect_live = false;
+                dojo_.mute_active = false;
+                dojo_.payoff_timer = 0.0f;
+                audio_.set_filter(filter_cutoff_, 0.18f);
+                audio_.set_slicer(4.0f, 0.0f);
                 dojo_.step_idx++;
                 dojo_.step_timer = 0.0f;
                 dojo_.feedback_timer = 0.0f;
@@ -2470,7 +2577,7 @@ void Engine::on_button(Button btn, bool pressed) {
                     uint8_t next_stage = dojo_stage_for_step(cart_.dojo_pool[l.sub_offset + dojo_.step_idx]);
                     if (next_stage > dojo_.stage) dojo_.stage = next_stage;
                 }
-                audio_.trigger_click(false, 0.30f);
+                audio_.trigger_click(true, 0.30f);
                 update_leds();
                 return;
             }
@@ -2546,7 +2653,17 @@ void Engine::on_button(Button btn, bool pressed) {
                 set_screen(Screen::Settings);
                 audio_.trigger_click(true, 0.30f);
             } else if (btn == Button::B2) {
-                toggle_layout();
+                if (cart_reg_count_ > 1) {
+                    int base = (requested_cart_idx_ >= 0 && requested_cart_idx_ < cart_reg_count_)
+                                   ? requested_cart_idx_
+                                   : active_cart_idx_;
+                    request_cartridge_switch((base + 1) % cart_reg_count_);
+                } else {
+                    prev_screen_ = Screen::ModeSelect;
+                    settings_reset_confirm_ = false;
+                    set_screen(Screen::Settings);
+                    audio_.trigger_click(true, 0.30f);
+                }
             } else if (btn == Button::B3 || btn == Button::Play || btn == Button::WheelPush) {
                 Screen prev = screen_;
                 enter_hub(active_hub_);
@@ -2571,7 +2688,10 @@ void Engine::on_button(Button btn, bool pressed) {
             if (btn == Button::B1 || btn == Button::Stop) {
                 set_screen(Screen::ModeSelect);
             } else if (btn == Button::B2) {
-                toggle_layout();
+                prev_screen_ = Screen::CampaignMap;
+                settings_reset_confirm_ = false;
+                set_screen(Screen::Settings);
+                audio_.trigger_click(true, 0.30f);
             } else if (btn == Button::B3 || btn == Button::Play || btn == Button::WheelPush) {
                 if (hub_lesson_count() > 0 && is_lesson_unlocked(selected_lesson_)) {
                     set_screen(Screen::LessonIntro);
@@ -3228,7 +3348,18 @@ void Engine::on_button(Button btn, bool pressed) {
                     }
                 }
             } else {
-                if (btn == Button::B2) start_lesson(selected_lesson_, !watch_mode_);
+                if (btn == Button::Loop) {
+                    loop_section_ = !loop_section_;
+                    if (loop_section_) {
+                        int bar_pair = (song_beat_ >= 0.0f) ? (static_cast<int>(floorf_mq(song_beat_ / 8.0f)) * 8) : 0;
+                        int max_start = (l.bars > 2) ? ((l.bars - 2) * 4) : 0;
+                        loop_start_beat_ = static_cast<float>(clampi(bar_pair, 0, max_start));
+                        show_toast("PRACTICE LOOP ON (2 BARS)", "PRESS LOOP AGAIN TO FINISH SONG", false, 1.8f);
+                    } else {
+                        show_toast("PRACTICE LOOP OFF", "PLAY TO THE END TO SCORE!", false, 1.5f);
+                    }
+                    audio_.trigger_click(loop_section_, 0.32f);
+                } else if (btn == Button::B2) start_lesson(selected_lesson_, !watch_mode_);
                 else if (btn == Button::B3) start_lesson(selected_lesson_, watch_mode_);
             }
             break;
@@ -3563,6 +3694,8 @@ void Engine::on_encoder(int delta) {
             int step = (delta > 0) ? 1 : -1;
             dojo_.step_idx = static_cast<uint16_t>((static_cast<int>(dojo_.step_idx) + step + l.sub_count) % l.sub_count);
             dojo_.payoff_active = false;
+            dojo_.effect_live = false;
+            dojo_.mute_active = false;
             dojo_.payoff_timer = 0.0f;
             dojo_.feedback_timer = 0.0f;
             dojo_.feedback_msg[0] = '\0';
@@ -3570,7 +3703,7 @@ void Engine::on_encoder(int delta) {
             audio_.set_slicer(4.0f, 0.0f);
             audio_.trigger_click(false, 0.22f);
             update_leds();
-        } else if (!dojo_.study_mode && !dojo_.payoff_active) {
+        } else if (!dojo_.study_mode && (!dojo_.payoff_active || dojo_.stage == 0)) {
             dojo_.peek_card = !dojo_.peek_card;
             audio_.trigger_click(dojo_.peek_card, 0.24f);
             update_leds();
@@ -3592,6 +3725,22 @@ void Engine::update_playing_highway(float dt) {
 
     float prev_beat = song_beat_;
     song_beat_ += dt * beats_per_sec;
+
+    // Hardware LOOP button repeats a 2-bar section seamlessly until player un-loops!
+    if (loop_section_ && song_beat_ >= loop_start_beat_ + 8.0f) {
+        float loop_end = loop_start_beat_ + 8.0f;
+        trigger_backing_window(prev_beat, loop_end);
+        song_beat_ = loop_start_beat_ + (song_beat_ - loop_end);
+        prev_beat = loop_start_beat_ - 0.001f;
+        last_click_beat_ = static_cast<int>(floorf_mq(loop_start_beat_)) - 1;
+        for (uint16_t i = 0; i < l.note_count; ++i) {
+            if (l.notes[i].beat >= loop_start_beat_ - 0.05f && l.notes[i].beat < loop_end + 0.05f) {
+                l.notes[i].hit = false;
+                l.notes[i].missed = false;
+                l.notes[i].ghost_played = false;
+            }
+        }
+    }
     trigger_backing_window(prev_beat, song_beat_);
 
     int cur_int_beat = static_cast<int>(floorf_mq(song_beat_));
@@ -3776,15 +3925,27 @@ void Engine::update_playing_dojo(float dt) {
         dojo_.feedback_timer = clampf(dojo_.feedback_timer - dt, 0.0f, 4.0f);
     }
 
-    // Calm Study Cards mode: zero background drum noise, zero timer, stay on card after payoff!
+    // Calm Study Cards mode: silent while reading; once effect_live is active, loop the track gently so you hear it!
     if (dojo_.study_mode) {
+        if (dojo_.effect_live) {
+            float eff_bpm = l.bpm * speed_scale();
+            float beats_per_sec = eff_bpm / 60.0f;
+            float loop_beats = static_cast<float>(l.bars * 4);
+            if (loop_beats < 4.0f) loop_beats = 8.0f;
+            float prev_beat = song_beat_;
+            song_beat_ += dt * beats_per_sec;
+            if (song_beat_ >= loop_beats) {
+                if (!dojo_.mute_active) trigger_backing_window(prev_beat, loop_beats, 0.72f);
+                song_beat_ -= loop_beats;
+                prev_beat = -0.001f;
+            }
+            if (!dojo_.mute_active) trigger_backing_window(prev_beat, song_beat_, 0.72f);
+        }
         if (dojo_.payoff_active) {
             dojo_.payoff_timer -= dt;
             if (dojo_.payoff_timer <= 0.0f) {
                 dojo_.payoff_active = false;
                 dojo_.payoff_timer = 0.0f;
-                audio_.set_filter(filter_cutoff_, 0.18f);
-                audio_.set_slicer(4.0f, 0.0f);
             }
         }
         return;
@@ -3803,16 +3964,22 @@ void Engine::update_playing_dojo(float dt) {
     float prev_beat = song_beat_;
     song_beat_ += dt * beats_per_sec;
     if (song_beat_ >= loop_beats) {
-        trigger_backing_window(prev_beat, loop_beats);
+        if (!dojo_.mute_active) trigger_backing_window(prev_beat, loop_beats);
         song_beat_ -= loop_beats;
         prev_beat = -0.001f;
     }
-    trigger_backing_window(prev_beat, song_beat_);
+    if (!dojo_.mute_active) trigger_backing_window(prev_beat, song_beat_);
 
     if (dojo_.payoff_active) {
+        // Studio Practice (stage == 0) is self-paced: stay live on the looping bar until B3: NEXT ->!
+        if (dojo_.stage == 0 && dojo_.effect_live) {
+            return;
+        }
         dojo_.payoff_timer -= dt;
         if (dojo_.payoff_timer <= 0.0f) {
             dojo_.payoff_active = false;
+            dojo_.effect_live = false;
+            dojo_.mute_active = false;
             dojo_.payoff_timer = 0.0f;
             audio_.set_filter(filter_cutoff_, 0.18f);
             audio_.set_slicer(4.0f, 0.0f);
@@ -3842,36 +4009,34 @@ void Engine::update_playing_dojo(float dt) {
 
     if (dojo_.stage > 0) {
         float limit = (dojo_.stage == 2)
-            ? ((st.time_limit_s > 0.1f && st.time_limit_s <= 4.75f) ? st.time_limit_s : 4.5f)
-            : ((st.time_limit_s > 0.1f) ? st.time_limit_s : 8.0f);
+            ? ((st.time_limit_s > 0.1f && st.time_limit_s <= 6.0f) ? (st.time_limit_s + 1.5f) : 6.0f)
+            : 10.0f;
         if (dojo_.step_timer >= limit) {
             stats_.combo = 0;
-            stats_.miss_count++;
             stats_.last_grade = HitGrade::Miss;
             stats_.grade_timer = 0.65f;
-            str_copy(dojo_.feedback_msg, sizeof(dojo_.feedback_msg), "TIME UP! ");
+            str_copy(dojo_.feedback_msg, sizeof(dojo_.feedback_msg), "REPEAT! TRY: ");
             str_append(dojo_.feedback_msg, sizeof(dojo_.feedback_msg), st.hint);
-            dojo_.feedback_timer = 1.1f;
+            dojo_.feedback_timer = 2.0f;
             audio_.trigger_click(false, 0.4f);
 
             if (dojo_.stage == 2) {
+                stats_.miss_count++;
                 if (dojo_.hearts > 0) dojo_.hearts--;
                 if (dojo_.hearts == 0) {
                     finish_lesson();
                     return;
                 }
-            }
-
-            dojo_.step_idx++;
-            dojo_.step_timer = 0.0f;
-            if (dojo_.step_idx >= l.sub_count ||
-                static_cast<uint32_t>(l.sub_offset) + dojo_.step_idx >= cart_.dojo_pool_count) {
-                finish_lesson();
-                return;
-            }
-            if (!dojo_stage_manual_) {
-                uint8_t next_stage = dojo_stage_for_step(cart_.dojo_pool[l.sub_offset + dojo_.step_idx]);
-                if (next_stage > dojo_.stage) dojo_.stage = next_stage;
+                dojo_.step_idx++;
+                dojo_.step_timer = 0.0f;
+                if (dojo_.step_idx >= l.sub_count ||
+                    static_cast<uint32_t>(l.sub_offset) + dojo_.step_idx >= cart_.dojo_pool_count) {
+                    finish_lesson();
+                    return;
+                }
+            } else {
+                // Reflex mode repeats the step until you nail it (no forced skip!)
+                dojo_.step_timer = 0.0f;
             }
         }
     }
@@ -4706,29 +4871,76 @@ void Engine::update_leds() {
                 }
             }
         } else if (l.mode == LessonMode::ShortcutDojo) {
-            if ((!dojo_.payoff_active || dojo_.study_mode) && dojo_.step_idx < l.sub_count &&
+            if (dojo_.step_idx < l.sub_count &&
                 static_cast<uint32_t>(l.sub_offset) + dojo_.step_idx < cart_.dojo_pool_count) {
                 const ShortcutStep& st = cart_.dojo_pool[l.sub_offset + dojo_.step_idx];
-                bool lifeline = dojo_.study_mode ||
-                                dojo_.peek_card ||
-                                (dojo_.stage == 0) ||
-                                (dojo_.stage == 1 && dojo_.step_timer >= 2.5f);
-                if (lifeline) {
-                    bool blink_on = (!dojo_.study_mode && !dojo_.peek_card && dojo_.stage == 1)
-                        ? ((static_cast<int>(time_sec_ * 6.0f) & 1) == 0)
-                        : true;
-                    uint8_t br = blink_on ? 255 : 40;
-                    if (st.needs_shift && !shift_held_) {
-                        btn_leds_[static_cast<int>(Button::Shift)] = br;
+                if (dojo_.effect_live) {
+                    // Live interactive RGB pad & button feedback for each MPC feature!
+                    if (st.btn < Button::Count) btn_leds_[static_cast<int>(st.btn)] = 255;
+                    if (st.payoff_fx == 5) {
+                        // 16 Levels: illuminate ALL 16 RGB pads in a rising pitch keyboard gradient!
+                        for (int p = 0; p < kNumPads; ++p) {
+                            bool is_root = (p == 0 || p == 7 || p == 14);
+                            Rgb col = is_root ? Rgb{255, 200, 30}
+                                              : Rgb{static_cast<uint8_t>(40 + p * 12),
+                                                    static_cast<uint8_t>(220 - p * 8),
+                                                    static_cast<uint8_t>(255)};
+                            float sc = is_root ? 0.85f : 0.45f;
+                            pad_leds_255_[p][0] = static_cast<uint8_t>(col.r * sc);
+                            pad_leds_255_[p][1] = static_cast<uint8_t>(col.g * sc);
+                            pad_leds_255_[p][2] = static_cast<uint8_t>(col.b * sc);
+                        }
+                    } else if (st.payoff_fx == 6) {
+                        // Mute: red dim when muted, bright green when active!
+                        Rgb col = dojo_.mute_active ? Rgb{255, 50, 60} : Rgb{48, 232, 124};
+                        float sc = dojo_.mute_active ? 0.22f : 0.72f;
+                        for (int p = 0; p < 4; ++p) {
+                            pad_leds_255_[p][0] = static_cast<uint8_t>(col.r * sc);
+                            pad_leds_255_[p][1] = static_cast<uint8_t>(col.g * sc);
+                            pad_leds_255_[p][2] = static_cast<uint8_t>(col.b * sc);
+                        }
+                    } else if (st.payoff_fx == 4) {
+                        // Chop: 4 distinct slice pads lit on P1..P4!
+                        for (int p = 0; p < 4; ++p) {
+                            Rgb col = kRowColors[p];
+                            pad_leds_255_[p][0] = static_cast<uint8_t>(col.r * 0.72f);
+                            pad_leds_255_[p][1] = static_cast<uint8_t>(col.g * 0.72f);
+                            pad_leds_255_[p][2] = static_cast<uint8_t>(col.b * 0.72f);
+                        }
+                    } else if (st.payoff_fx == 0) {
+                        // Full Level: bright white-cyan punch across core pads!
+                        for (int p = 0; p < 4; ++p) {
+                            pad_leds_255_[p][0] = 170;
+                            pad_leds_255_[p][1] = 245;
+                            pad_leds_255_[p][2] = 255;
+                        }
+                    } else if (st.pad >= 0 && st.pad < kNumPads) {
+                        pad_leds_255_[st.pad][0] = 56;
+                        pad_leds_255_[st.pad][1] = 240;
+                        pad_leds_255_[st.pad][2] = 132;
                     }
-                    if (st.btn == Button::Count && st.pad >= 0 && st.pad < kNumPads) {
-                        Rgb vcol = kHubColors[4];
-                        float sc = blink_on ? (0.72f + 0.28f * sinf_mq(time_sec_ * 8.0f)) : 0.16f;
-                        pad_leds_255_[st.pad][0] = static_cast<uint8_t>(vcol.r * sc);
-                        pad_leds_255_[st.pad][1] = static_cast<uint8_t>(vcol.g * sc);
-                        pad_leds_255_[st.pad][2] = static_cast<uint8_t>(vcol.b * sc);
-                    } else if (st.btn < Button::Count) {
-                        btn_leds_[static_cast<int>(st.btn)] = br;
+                } else if (!dojo_.payoff_active || dojo_.study_mode) {
+                    bool lifeline = dojo_.study_mode ||
+                                    dojo_.peek_card ||
+                                    (dojo_.stage == 0) ||
+                                    (dojo_.stage == 1 && dojo_.step_timer >= 2.5f);
+                    if (lifeline) {
+                        bool blink_on = (!dojo_.study_mode && !dojo_.peek_card && dojo_.stage == 1)
+                            ? ((static_cast<int>(time_sec_ * 6.0f) & 1) == 0)
+                            : true;
+                        uint8_t br = blink_on ? 255 : 40;
+                        if (st.needs_shift && !shift_held_) {
+                            btn_leds_[static_cast<int>(Button::Shift)] = br;
+                        }
+                        if (st.btn == Button::Count && st.pad >= 0 && st.pad < kNumPads) {
+                            Rgb vcol = kHubColors[4];
+                            float sc = blink_on ? (0.72f + 0.28f * sinf_mq(time_sec_ * 8.0f)) : 0.16f;
+                            pad_leds_255_[st.pad][0] = static_cast<uint8_t>(vcol.r * sc);
+                            pad_leds_255_[st.pad][1] = static_cast<uint8_t>(vcol.g * sc);
+                            pad_leds_255_[st.pad][2] = static_cast<uint8_t>(vcol.b * sc);
+                        } else if (st.btn < Button::Count) {
+                            btn_leds_[static_cast<int>(st.btn)] = br;
+                        }
                     }
                 }
             }
@@ -4855,6 +5067,7 @@ void Engine::update_leds() {
         }
 
         if (l.mode == LessonMode::BeatHighway) {
+            if (loop_section_) btn_leds_[static_cast<int>(Button::Loop)] = 255;
             for (uint16_t i = 0; i < l.note_count; ++i) {
                 const NoteEvent& n = l.notes[i];
                 if (n.hit || n.missed) continue;
