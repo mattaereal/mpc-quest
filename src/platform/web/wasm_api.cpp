@@ -20,7 +20,7 @@ uint8_t g_btn_leds[static_cast<int>(mq::Button::Count)];
 constexpr uint32_t kIoBufCap = 2621440u; // 2.5 MiB transfer buffer (within 16 MiB WASM budget)
 uint8_t g_io_buf[kIoBufCap];
 
-constexpr int kAudioMaxFrames = 512;
+constexpr int kAudioMaxFrames = 2048;
 float g_audio_l[kAudioMaxFrames];
 float g_audio_r[kAudioMaxFrames];
 

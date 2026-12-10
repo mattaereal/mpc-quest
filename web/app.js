@@ -3,7 +3,8 @@
 
 (function () {
   const SAVE_KEY = "mpc_quest_save_v1";
-  const WASM_URL = "mpc_quest.wasm?v=0.7.2";
+  const ASSET_VER = "0.7.3";
+  const WASM_URL = `mpc_quest.wasm?v=${ASSET_VER}`;
   const INDEX_URLS = [
     { indexUrl: "../cartridges/index.json", baseUrl: "../cartridges/" },
     { indexUrl: "cartridges/index.json", baseUrl: "cartridges/" },
@@ -76,6 +77,8 @@
   let audioNode = null;
   const padEls = new Array(16);
   const btnEls = new Array(NUM_BUTTONS);
+  const prevPadRgb = new Int16Array(48).fill(-1);
+  const prevBtnLeds = new Int16Array(NUM_BUTTONS).fill(-1);
   const heldKeyCodes = new Map(); // code -> { kind: "pad" | "btn", id: number }
   const activePointerReleases = new Set();
 
@@ -228,11 +231,11 @@
     const AudioContextCtor = window.AudioContext || window.webkitAudioContext;
     if (!AudioContextCtor) return;
     try {
-      audioCtx = new AudioContextCtor({ sampleRate: 44100 });
+      audioCtx = new AudioContextCtor({ latencyHint: "interactive" });
     } catch (_) {
       audioCtx = new AudioContextCtor();
     }
-    const bufSize = 512;
+    const bufSize = 1024;
     audioNode = audioCtx.createScriptProcessor(bufSize, 0, 2);
     audioNode.onaudioprocess = (ev) => {
       const outL = ev.outputBuffer.getChannelData(0);
@@ -252,9 +255,9 @@
         return;
       }
 
-      // Resample 44.1 kHz C++ audio to host sample rate (e.g. 48 kHz or low-rate BT HFP) via linear interpolation
+      // Resample 44.1 kHz C++ audio cleanly to host hardware sample rate (typically 48 kHz)
       const step = 44100 / sr;
-      const srcFrames = Math.min(510, Math.ceil(bufSize * 44100 / sr) + 1);
+      const srcFrames = Math.min(2040, Math.ceil(bufSize * 44100 / sr) + 2);
       const reqLen = Math.floor(resampPos + (bufSize - 1) * step) + 2;
       if (reqLen > resampL.length) {
         const nextCap = Math.max(reqLen + 64, resampL.length * 2);
@@ -513,7 +516,7 @@
       await Promise.all(
         wavTasks.map(async ({ slot, relPath }) => {
           try {
-            const wRes = await fetch(baseDir + relPath);
+            const wRes = await fetch(`${baseDir}${relPath}?v=${ASSET_VER}`);
             if (wRes.ok) {
               const wavBytes = new Uint8Array(await wRes.arrayBuffer());
               if (wavBytes.length > 0 && wavBytes.length <= wasm.mq_io_buf_cap()) {
@@ -653,6 +656,8 @@
   }
 
   function clearAllLeds() {
+    prevPadRgb.fill(-1);
+    prevBtnLeds.fill(-1);
     for (let p = 0; p < 16; ++p) {
       const el = padEls[p];
       if (!el) continue;
@@ -672,9 +677,14 @@
     const ptr = wasm.mq_get_pad_leds();
     const leds = new Uint8Array(wasm.memory.buffer, ptr, 48);
     for (let p = 0; p < 16; ++p) {
-      const r = leds[p * 3 + 0];
-      const g = leds[p * 3 + 1];
-      const b = leds[p * 3 + 2];
+      const i = p * 3;
+      const r = leds[i + 0];
+      const g = leds[i + 1];
+      const b = leds[i + 2];
+      if (prevPadRgb[i] === r && prevPadRgb[i + 1] === g && prevPadRgb[i + 2] === b) continue;
+      prevPadRgb[i] = r;
+      prevPadRgb[i + 1] = g;
+      prevPadRgb[i + 2] = b;
       const el = padEls[p];
       if (!el) continue;
       const lum = Math.max(r, g, b);
@@ -694,9 +704,11 @@
     if (!ptr) return;
     const leds = new Uint8Array(wasm.memory.buffer, ptr, NUM_BUTTONS);
     for (let id = 0; id < NUM_BUTTONS; ++id) {
+      const val = leds[id];
+      if (prevBtnLeds[id] === val) continue;
+      prevBtnLeds[id] = val;
       const btnEl = btnEls[id];
       if (!btnEl) continue;
-      const val = leds[id];
       btnEl.classList.toggle("led-on", val > 30);
       if (val > 30) {
         btnEl.style.setProperty("--led-alpha", (val / 255).toFixed(2));
